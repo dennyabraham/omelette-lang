@@ -5,8 +5,8 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-11-27 — branch checking shipped; optional types added to optional
-typing cycle 2._
+_Last updated: 2026-11-27 — branch checking shipped; nullable types (formerly "optional
+types") added to optional typing cycle 2._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -16,7 +16,7 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 ## Now / Next — optional typing, cycle 2
 
 - **Optional typing, cycle 2** — deepen the erased checker (never blocks runtime):
-  - **Optional types** — `number?` for a value that may be `nil`. `std/list.egg`'s `min`,
+  - **Nullable types** — `number?` for a value that may be `nil`. `std/list.egg`'s `min`,
     `max`, `find` and `index_of` return `nil` when there is nothing to return, so they need
     it before the standard library is typed.
   - **Collection types** `[T]` / `{ x: T }`, and typing the stdlib.
