@@ -13,7 +13,7 @@ local MULTI_OPS = { "|>", "->", "..", "==", "~=", "<=", ">=", "<-", "=>" }
 local SINGLE_OPS = { ["+"]=true,["-"]=true,["*"]=true,["/"]=true,["%"]=true,
   ["<"]=true,[">"]=true,["="]=true,["#"]=true,[":"]=true }
 local PUNCT = { ["("]=true,[")"]=true,["{"]=true,["}"]=true,["["]=true,
-  ["]"]=true,[","]=true,["."]=true,["|"]=true }
+  ["]"]=true,[","]=true,["."]=true,["|"]=true,["?"]=true }
 
 local ESCAPES = { n="\n", t="\t", r="\r", ['"']='"', ["\\"]="\\" }
 

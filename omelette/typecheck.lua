@@ -9,16 +9,28 @@ local STRING = { kind = "string" }
 local BOOLEAN = { kind = "boolean" }
 local NILT = { kind = "nil" }
 
+-- `T?`, a T or nil. `any?` is any and `nil?` is nil; a function type can't be nullable,
+-- so it gives any.
+local function nullable(t)
+  if t.kind == "any" or t.kind == "nil" or t.kind == "nullable" then return t end
+  if t.kind == "fun" then return ANY end
+  return { kind = "nullable", base = t }
+end
+
+local function name_type(n)
+  if n == "number" then return NUMBER end
+  if n == "string" then return STRING end
+  if n == "boolean" then return BOOLEAN end
+  if n == "nil" then return NILT end
+  return ANY  -- "any" and any unknown / cycle-2 type name
+end
+
 -- convert a parse_type AST node (or false/nil for untyped) to a type rep
 local function to_type(node)
   if not node then return ANY end
   if node.kind == "type_name" then
-    local n = node.name
-    if n == "number" then return NUMBER end
-    if n == "string" then return STRING end
-    if n == "boolean" then return BOOLEAN end
-    if n == "nil" then return NILT end
-    return ANY  -- "any" and any unknown / cycle-2 type name
+    local t = name_type(node.name)
+    return node.nullable and nullable(t) or t
   end
   if node.kind == "fun_type" then
     local params = {}
@@ -28,20 +40,37 @@ local function to_type(node)
   return ANY
 end
 
-local function consistent(a, b)
+-- Whether two types match exactly, apart from `any`, which matches anything. Used for
+-- the parts of a function type.
+local function same(a, b)
   if a.kind == "any" or b.kind == "any" then return true end
-  if a.kind == "fun" and b.kind == "fun" then
+  if a.kind ~= b.kind then return false end
+  if a.kind == "nullable" then return same(a.base, b.base) end
+  if a.kind == "fun" then
     if #a.params ~= #b.params then return false end
     for i = 1, #a.params do
-      if not consistent(a.params[i], b.params[i]) then return false end
+      if not same(a.params[i], b.params[i]) then return false end
     end
-    return consistent(a.ret, b.ret)
+    return same(a.ret, b.ret)
   end
-  return a.kind == b.kind
+  return true
 end
 
--- A type as source text: `number`, `(number, string) -> boolean`.
+-- Whether a value of type `actual` fits where `expected` is expected. A T or nil fits
+-- where T? is expected; a T? or nil doesn't fit where a plain T is.
+local function fits(actual, expected)
+  if actual.kind == "any" or expected.kind == "any" then return true end
+  if expected.kind == "nullable" then
+    if actual.kind == "nil" then return true end
+    if actual.kind == "nullable" then return same(actual.base, expected.base) end
+    return fits(actual, expected.base)
+  end
+  return same(actual, expected)
+end
+
+-- A type as source text: `number`, `number?`, `(number, string) -> boolean`.
 function M.format_type(t)
+  if t.kind == "nullable" then return M.format_type(t.base) .. "?" end
   if t.kind ~= "fun" then return t.kind end
   local params = {}
   for i, p in ipairs(t.params) do params[i] = M.format_type(p) end
@@ -271,12 +300,12 @@ function Checker:synth_node(node, env)
     local lt, rt = self:synth(node.lhs, env), self:synth(node.rhs, env)
     local op = node.op
     if ARITH[op] then
-      if not consistent(lt, NUMBER) then self:err("arithmetic '" .. op .. "' expects number, got " .. tyname(lt), node.lhs) end
-      if not consistent(rt, NUMBER) then self:err("arithmetic '" .. op .. "' expects number, got " .. tyname(rt), node.rhs) end
+      if not fits(lt, NUMBER) then self:err("arithmetic '" .. op .. "' expects number, got " .. tyname(lt), node.lhs) end
+      if not fits(rt, NUMBER) then self:err("arithmetic '" .. op .. "' expects number, got " .. tyname(rt), node.rhs) end
       return NUMBER
     elseif op == ".." then
-      if not consistent(lt, STRING) then self:err("'..' expects string, got " .. tyname(lt), node.lhs) end
-      if not consistent(rt, STRING) then self:err("'..' expects string, got " .. tyname(rt), node.rhs) end
+      if not fits(lt, STRING) then self:err("'..' expects string, got " .. tyname(lt), node.lhs) end
+      if not fits(rt, STRING) then self:err("'..' expects string, got " .. tyname(rt), node.rhs) end
       return STRING
     elseif CMP[op] then
       return BOOLEAN
@@ -286,7 +315,7 @@ function Checker:synth_node(node, env)
   if k == "unop" then
     local t = self:synth(node.operand, env)
     if node.op == "-" then
-      if not consistent(t, NUMBER) then self:err("unary '-' expects number, got " .. tyname(t), node.operand) end
+      if not fits(t, NUMBER) then self:err("unary '-' expects number, got " .. tyname(t), node.operand) end
       return NUMBER
     elseif node.op == "not" then return BOOLEAN end
     return NUMBER  -- '#'
@@ -308,7 +337,7 @@ function Checker:synth_node(node, env)
   if k == "if" then
     self:synth(node.cond, env)
     local a, b = self:synth(node.then_branch, env), self:synth(node.else_branch, env)
-    if a.kind == b.kind and consistent(a, b) then return a end
+    if a.kind == b.kind and same(a, b) then return a end
     return ANY
   end
   if k == "match" then
@@ -446,7 +475,7 @@ function Checker:check_against(node, env, want, branch)
     t = { kind = "fun", params = params, ret = rt }
   else
     t = self:synth(node, env)
-    if branch and not consistent(t, want.type) then
+    if branch and not fits(t, want.type) then
       local expected = want.arg and ("argument " .. want.arg .. " expects ") or "declared "
       local verb = want.whole and " returns " or " is "
       self:err(branch .. verb .. tyname(t) .. ", " .. expected .. tyname(want.whole or want.type), node)
@@ -475,7 +504,7 @@ function Checker:synth_call(fnnode, args, callnode, env)
     return ft.ret
   end
   for i = 1, #argtypes do
-    if not consistent(argtypes[i], ft.params[i]) then
+    if not fits(argtypes[i], ft.params[i]) then
       self:err("argument " .. i .. " expects " .. tyname(ft.params[i]) .. ", got " .. tyname(argtypes[i]), args[i])
     end
   end
@@ -506,7 +535,7 @@ function Checker:check_binding(node, env)
     local rt = node.ret_type and to_type(node.ret_type)
     local bodyt = rt and self:check_against(node.value, s, { type = rt }) or self:synth(node.value, s)
     if rt then
-      if not consistent(bodyt, rt) then
+      if not fits(bodyt, rt) then
         -- insert ahead of any diagnostics the body synth itself produced (e.g. an
         -- operand-type error inside the returned expression), so the return-type
         -- mismatch -- the more directly relevant diagnostic for this binding --
@@ -519,7 +548,7 @@ function Checker:check_binding(node, env)
     local dt = node.value_type and to_type(node.value_type)
     local vt = dt and self:check_against(node.value, env, { type = dt }) or self:synth(node.value, env)
     if dt then
-      if not consistent(vt, dt) then
+      if not fits(vt, dt) then
         self:err("'" .. node.name .. "' is declared " .. tyname(dt) .. " but assigned " .. tyname(vt), node)
       end
       self:declare(env, node.name, dt, self:let_decl(node))

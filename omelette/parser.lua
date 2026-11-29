@@ -369,7 +369,7 @@ end
 
 -- parse a type expression (only in annotation position): a type name
 -- (number/string/boolean/any/… as idents, or the nil keyword), or a function
--- type `(T1, T2) -> R`.
+-- type `(T1, T2) -> R`. A type name followed by `?` is nullable: `number?`.
 function Parser:parse_type()
   local t = self:peek()
   if self:at("punct", "(") then
@@ -383,12 +383,16 @@ function Parser:parse_type()
     local ret = self:parse_type()
     return self:finish({ kind = "fun_type", params = params, ret = ret }, t)
   end
-  if self:at("keyword", "nil") then
+  local name
+  if self:at("keyword", "nil") then self:next(); name = "nil"
+  else name = self:expect("ident").value end
+  local nullable = false
+  if self:at("punct", "?") then
     self:next()
-    return self:finish({ kind = "type_name", name = "nil" }, t)
+    nullable = true
+    if self:at("punct", "?") then self:fail("a type can be made nullable only once") end
   end
-  local id = self:expect("ident")
-  return self:finish({ kind = "type_name", name = id.value }, t)
+  return self:finish({ kind = "type_name", name = name, nullable = nullable or nil }, t)
 end
 
 -- a let pattern must always match; literal and constructor patterns are refutable.

@@ -73,6 +73,13 @@ h.describe("lsp semantic tokens", function()
     h.eq(found[23], "property")
     h.eq(found[31], "property")
   end)
+  h.it("classifies a nullable annotation's type name", function()
+    local found = {}
+    for _, row in ipairs(rows("let a: number? = nil\nlet b = a")) do found[row[1] .. ":" .. row[2]] = row end
+    h.eq(found["0:7"], { 0, 7, 6, "type", false })
+    h.eq(found["1:4"], { 1, 4, 1, "variable", true })
+    h.eq(found["1:8"], { 1, 8, 1, "variable", false })
+  end)
   h.it("classifies uses by their binding", function()
     local r = rows("let f x = x\nlet y = f(1)")
     h.eq(r[5], { 0, 10, 1, "parameter", false })
