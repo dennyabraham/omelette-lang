@@ -148,9 +148,49 @@ function Checker:let_decl(node)
 end
 
 -- declares each variable a pattern binds, as `any`
-function Checker:declare_pattern(pat, env)
+-- Declares the pattern's variables. A pattern that is just a variable binds `ty` (the
+-- matched value's type, any by default); variables nested in a pattern are any.
+function Checker:declare_pattern(pat, env, ty)
   local vars = {}; collect_pattern_vars(pat, vars)
-  for _, v in ipairs(vars) do self:declare(env, v.name, ANY, self:decl(v.name, "variable", v, v)) end
+  for _, v in ipairs(vars) do
+    local t = (v == pat and ty) or ANY
+    self:declare(env, v.name, t, self:decl(v.name, "variable", v, v))
+  end
+end
+
+-- A child scope where `name` has type `t`. It has no declaration of its own, so a use of
+-- the name still refers to the original one.
+local function narrowed(env, name, t)
+  local s = scope(env)
+  s.vars[name] = t
+  return s
+end
+
+-- For a condition `x == nil`, `nil == x`, `x ~= nil` or `nil ~= x` where x is a name of
+-- a nullable type: the name, its type and whether the test is `==`.
+function Checker:nil_test(cond, env)
+  if cond.kind ~= "binop" or (cond.op ~= "==" and cond.op ~= "~=") then return nil end
+  local id
+  if cond.lhs.kind == "ident" and cond.rhs.kind == "nil" then id = cond.lhs
+  elseif cond.rhs.kind == "ident" and cond.lhs.kind == "nil" then id = cond.rhs
+  else return nil end
+  local t = lookup(env, id.name)
+  if not t or t.kind ~= "nullable" then return nil end
+  return id.name, t, cond.op == "=="
+end
+
+-- The scopes for an `if`'s then and else branches, narrowed by a nil test.
+function Checker:if_scopes(node, env)
+  local name, t, is_eq = self:nil_test(node.cond, env)
+  if not name then return env, env end
+  local nonnil, isnil = narrowed(env, name, t.base), narrowed(env, name, NILT)
+  if is_eq then return isnil, nonnil end
+  return nonnil, isnil
+end
+
+-- An unguarded `nil` pattern, after which a match subject can't be nil.
+local function is_nil_arm(c)
+  return not c.guard and c.pattern.kind == "lit" and c.pattern.lit_kind == "nil"
 end
 
 -- binds the user-declared type names in an annotation
@@ -352,15 +392,15 @@ function Checker:synth_node(node, env)
   end
   if k == "if" then
     self:synth(node.cond, env)
-    return join(self:synth(node.then_branch, env), self:synth(node.else_branch, env))
+    local then_env, else_env = self:if_scopes(node, env)
+    return join(self:synth(node.then_branch, then_env), self:synth(node.else_branch, else_env))
   end
   if k == "match" then
-    self:synth(node.subject, env)
     local ty
-    for _, c in ipairs(node.cases) do
-      local bt = self:synth(c.body, self:enter_case(c, node, env))
+    self:each_arm(node, env, function(c, s)
+      local bt = self:synth(c.body, s)
       ty = ty and join(ty, bt) or bt
-    end
+    end)
     self:check_exhaustive(node)
     return ty or ANY
   end
@@ -445,12 +485,26 @@ function Checker:lambda_scope(node, env)
 end
 
 -- The scope a match arm's body runs in, after the arm's pattern and guard are checked.
-function Checker:enter_case(c, node, env)
+function Checker:enter_case(c, node, env, subject_t)
   self:validate_pattern(c.pattern, node)
   local s = scope(env)
-  self:declare_pattern(c.pattern, s)
+  self:declare_pattern(c.pattern, s, subject_t)
   if c.guard then self:synth(c.guard, s) end
   return s
+end
+
+-- Synthesizes a match's subject, then calls body(c, s) for each arm with the scope its
+-- body runs in. After an unguarded `nil` arm the subject's type loses its nil, and a
+-- subject that is a name is narrowed in the arms that follow.
+function Checker:each_arm(node, env, body)
+  local subject_t = self:synth(node.subject, env)
+  local t = subject_t
+  for _, c in ipairs(node.cases) do
+    local arm_env = env
+    if t ~= subject_t and node.subject.kind == "ident" then arm_env = narrowed(env, node.subject.name, t) end
+    body(c, self:enter_case(c, node, arm_env, t))
+    if t.kind == "nullable" and is_nil_arm(c) then t = t.base end
+  end
 end
 
 -- Checks node against a declared type, want.type, going into `if` branches, `match` arms
@@ -468,14 +522,12 @@ function Checker:check_against(node, env, want, branch)
   local inner = { type = want.type, arg = not want.whole and want.arg or nil }
   if k == "if" then
     self:synth(node.cond, env)
-    self:check_against(node.then_branch, env, inner, "then branch")
-    self:check_against(node.else_branch, env, inner, "else branch")
+    local then_env, else_env = self:if_scopes(node, env)
+    self:check_against(node.then_branch, then_env, inner, "then branch")
+    self:check_against(node.else_branch, else_env, inner, "else branch")
     t = want.type
   elseif k == "match" then
-    self:synth(node.subject, env)
-    for _, c in ipairs(node.cases) do
-      self:check_against(c.body, self:enter_case(c, node, env), inner, "match arm")
-    end
+    self:each_arm(node, env, function(c, s) self:check_against(c.body, s, inner, "match arm") end)
     self:check_exhaustive(node)
     t = want.type
   elseif k == "block" then
