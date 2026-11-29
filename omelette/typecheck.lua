@@ -68,6 +68,18 @@ local function fits(actual, expected)
   return same(actual, expected)
 end
 
+-- The type of a value that is either an `a` or a `b`, such as two `if` branches: the same
+-- type gives that type, and a T with nil (or with T?) gives T?. Anything else gives any.
+local function join(a, b)
+  if a.kind == "any" or b.kind == "any" then return ANY end
+  if same(a, b) then return a end
+  if a.kind == "nil" then return nullable(b) end
+  if b.kind == "nil" then return nullable(a) end
+  if a.kind == "nullable" and same(a.base, b) then return a end
+  if b.kind == "nullable" and same(b.base, a) then return b end
+  return ANY
+end
+
 -- A type as source text: `number`, `number?`, `(number, string) -> boolean`.
 function M.format_type(t)
   if t.kind == "nullable" then return M.format_type(t.base) .. "?" end
@@ -309,6 +321,10 @@ function Checker:synth_node(node, env)
       return STRING
     elseif CMP[op] then
       return BOOLEAN
+    elseif op == "or" and lt.kind == "nullable" then
+      -- `x or d` with x a T?: d fills in for nil
+      if rt.kind == "nil" or (rt.kind == "nullable" and same(rt.base, lt.base)) then return lt end
+      if fits(rt, lt.base) then return lt.base end
     end
     return ANY  -- and / or
   end
@@ -336,16 +352,14 @@ function Checker:synth_node(node, env)
   end
   if k == "if" then
     self:synth(node.cond, env)
-    local a, b = self:synth(node.then_branch, env), self:synth(node.else_branch, env)
-    if a.kind == b.kind and same(a, b) then return a end
-    return ANY
+    return join(self:synth(node.then_branch, env), self:synth(node.else_branch, env))
   end
   if k == "match" then
     self:synth(node.subject, env)
     local ty
     for _, c in ipairs(node.cases) do
       local bt = self:synth(c.body, self:enter_case(c, node, env))
-      if ty == nil then ty = bt elseif ty.kind ~= bt.kind then ty = ANY end
+      ty = ty and join(ty, bt) or bt
     end
     self:check_exhaustive(node)
     return ty or ANY
