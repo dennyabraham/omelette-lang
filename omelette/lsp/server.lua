@@ -32,9 +32,9 @@ local function analyse(text)
     local parsed = parser.parse_all(text)
     local diags = {}
     for _, d in ipairs(parsed.diagnostics) do diags[#diags + 1] = d end
-    local tdiags, binding_of = typecheck.check(parsed.program)
+    local tdiags, binding_of, type_of = typecheck.check(parsed.program)
     for _, d in ipairs(tdiags) do diags[#diags + 1] = d end
-    return { parsed = parsed, diags = diags, index = names.index(binding_of) }
+    return { parsed = parsed, diags = diags, index = names.index(binding_of, type_of) }
   end)
   if ok then return result end
   local lexed = lexer.tokenize(text, { recover = true })
@@ -138,10 +138,15 @@ local function cap(text)
   return table.concat(out, "\n")
 end
 
-local function hover_text(doc, decl)
+local function hover_text(doc, occ)
+  local decl = occ.decl
   if decl.kind == "type" or decl.kind == "enumMember" then
     local n = decl.node
     return cap(slice(doc.pos, n.start_line, n.start_col, n.end_line, n.end_col))
+  end
+  -- a use inside a nil check has a narrower type than its declaration
+  if occ.type and occ.type.kind ~= "any" and occ.type ~= decl.type then
+    return decl.name .. " : " .. format_type(occ.type)
   end
   -- a let of unknown type shows its declaration line; any other name of unknown type is just `any`
   if decl.type.kind ~= "any" or decl.kind == "parameter" or decl.node.kind ~= "let" then
@@ -154,7 +159,7 @@ REQUESTS["textDocument/hover"] = function(self, params)
   local occ, doc = occurrence(self, params)
   if not occ then return json.null end
   return {
-    contents = { kind = "markdown", value = "```omelette\n" .. hover_text(doc, occ.decl) .. "\n```" },
+    contents = { kind = "markdown", value = "```omelette\n" .. hover_text(doc, occ) .. "\n```" },
     range = lsp_range(doc.pos, occ.line, occ.col, occ.line, occ.end_col),
   }
 end
