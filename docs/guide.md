@@ -263,6 +263,26 @@ let sign (x: number): number = if x > 0 then 1 else "negative"
 else branch is string, declared number
 ```
 
+`T?` is a `T` or `nil`. It can't be used as a `T` until it's checked for `nil`, with
+`== nil`, `~= nil` or a `match` with a `nil` arm. `x or d` is a `T` when `d` is.
+
+```egg
+let next (x: number?): number = if x == nil then 0 else x + 1
+print(next(nil))
+print(next(2))
+```
+```output
+0
+3
+```
+
+```egg
+let bump (x: number?) = x + 1
+```
+```error
+arithmetic '+' expects number, got number?
+```
+
 On a declared sum type, `match` must cover every constructor. Miss one and the
 checker names it:
 

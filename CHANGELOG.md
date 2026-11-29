@@ -5,6 +5,9 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 ## [Unreleased]
 - `omelette check` reports an `if` branch or `match` arm whose type doesn't fit a declared return type, value annotation or annotated parameter, such as `else branch is string, declared number`. It used to give the whole `if` or `match` the type `any`.
 - A lambda in such a branch has its body checked against the declared return type, and a wrong body is reported where it is, such as `then branch returns string, declared (number) -> number` (#60).
+- Nullable types: `T?`, such as `number?`, is a `T` or `nil`. A `T?` can't be used as a `T` until it's checked with `x == nil`, `x ~= nil` or a `match` with a `nil` arm; inside the check, `x` is a `T`. `x or d`, with `d` a `T`, is a `T`.
+- Unannotated code now gets inferred `T?` types: `let x = if c then 1 else nil` followed by `x + 1` used to pass `omelette check` and is now an error.
+- In a `match` on an annotated value, a variable pattern such as `| n ->` now has that value's type instead of `any`.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.
