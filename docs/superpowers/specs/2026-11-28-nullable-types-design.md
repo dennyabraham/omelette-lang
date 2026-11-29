@@ -1,7 +1,7 @@
 # Omelette — Nullable Types Design
 
 **Date:** 2026-11-28
-**Status:** Draft, for review
+**Status:** Approved design, pre-implementation
 **Part of:** optional typing cycle 2, sub-project 2 (after branch checking; before
 collection types and field type annotations).
 
