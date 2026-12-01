@@ -86,7 +86,7 @@ local function fits(actual, expected)
   if actual.kind == "any" or expected.kind == "any" then return true end
   if expected.kind == "nullable" then
     if actual.kind == "nil" then return true end
-    if actual.kind == "nullable" then return same(actual.base, expected.base) end
+    if actual.kind == "nullable" then return fits(actual.base, expected.base) end
     return fits(actual, expected.base)
   end
   -- values can't be changed after they're made, so lists and record fields fit by element
