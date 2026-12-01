@@ -203,10 +203,11 @@ print(unwrap(Some { value = 42 }, 0))
 42
 ```
 
-Constructors can be nullary; `match` dispatches on the tag:
+Constructors can be nullary; `match` dispatches on the tag. A field can have a type,
+written as in a record type; a field without one can hold anything:
 
 ```egg
-type Shape = | Circle { radius } | Rect { width, height } | Origin
+type Shape = | Circle { radius: number } | Rect { width: number, height: number } | Origin
 let area s =
   match s with
   | Circle { radius }      -> 3 * radius * radius
@@ -216,6 +217,16 @@ print(area(Circle { radius = 2 }) + area(Origin))
 ```
 ```output
 12
+```
+
+Building a value checks each typed field:
+
+```egg
+type Shape = | Circle { radius: number } | Origin
+let c = Circle { radius = "big" }
+```
+```error
+field 'radius' of 'Circle' expects number, got string
 ```
 
 Positional constructors carry their payload by position — a natural fit for shapes like a tree:
@@ -307,6 +318,9 @@ print(p.y)
 ```error
 { x: number } has no field 'y'
 ```
+
+A sum type's name is a type: `let area (s: Shape)` accepts a value built with one of
+`Shape`'s constructors, and rejects a number or a value of another sum type.
 
 On a declared sum type, `match` must cover every constructor. Miss one and the
 checker names it:

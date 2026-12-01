@@ -11,6 +11,8 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - List and record types: `[T]`, such as `[number]`, and `{ x: T, y: U }`. List and record literals, ranges and comprehensions have these types, and `xs[i]` and `r.x` have the element and field types. A record can have more fields than its type names. Reading a field a record's type doesn't have is an error, such as `{ x: number } has no field 'y'`.
 - Unannotated code now gets list and record types: `let p = { x = 1 }` followed by `p.y` used to pass `omelette check` and is now an error.
 - Array, tuple and record patterns, in `match` and in a destructuring `let`, bind names with the element and field types of the value they match.
+- Sum-type fields can have types: `Circle { radius: number }`, `Node(l: Tree, r: Tree)`. Building a value checks each typed field, such as `field 'radius' of 'Circle' expects number, got string`, and a constructor pattern binds its fields with their types. A field without a type is `any`.
+- A sum type's name is a type in annotations, such as `let area (s: Shape)`. A value annotated with a sum type's name used to accept anything and is now checked. A constructor's value now has its sum type, so passing `Circle { radius = 1 }` where a `number` is declared is an error.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.
