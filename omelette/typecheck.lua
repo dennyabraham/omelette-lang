@@ -17,12 +17,17 @@ local function nullable(t)
   return { kind = "nullable", base = t }
 end
 
-local function name_type(n)
+-- A sum type, by the name of its `type` declaration.
+local function sum_of(name) return { kind = "sum", name = name } end
+
+-- sums holds the names of the sum types declared in the file
+local function name_type(n, sums)
   if n == "number" then return NUMBER end
   if n == "string" then return STRING end
   if n == "boolean" then return BOOLEAN end
   if n == "nil" then return NILT end
-  return ANY  -- "any" and any unknown / cycle-2 type name
+  if sums and sums[n] then return sum_of(n) end
+  return ANY  -- "any" and any unknown type name
 end
 
 -- `[T]`, a list of T
@@ -34,24 +39,25 @@ local function elem_type(t) return t.kind == "list" and t.elem or ANY end
 -- `{ x: T, … }`: fields maps each name to its type; order lists the names as written.
 local function record_of(order, fields) return { kind = "record", fields = fields, order = order } end
 
--- convert a parse_type AST node (or false/nil for untyped) to a type rep
-local function to_type(node)
+-- convert a parse_type AST node (or false/nil for untyped) to a type rep; sums holds the
+-- declared sum-type names
+local function to_type(node, sums)
   if not node then return ANY end
   if node.kind == "type_name" or node.kind == "list_type" or node.kind == "record_type" then
     local t
-    if node.kind == "type_name" then t = name_type(node.name)
-    elseif node.kind == "list_type" then t = list_of(to_type(node.elem))
+    if node.kind == "type_name" then t = name_type(node.name, sums)
+    elseif node.kind == "list_type" then t = list_of(to_type(node.elem, sums))
     else
       local order, fields = {}, {}
-      for i, f in ipairs(node.fields) do order[i] = f.key; fields[f.key] = to_type(f.type) end
+      for i, f in ipairs(node.fields) do order[i] = f.key; fields[f.key] = to_type(f.type, sums) end
       t = record_of(order, fields)
     end
     return node.nullable and nullable(t) or t
   end
   if node.kind == "fun_type" then
     local params = {}
-    for _, p in ipairs(node.params) do params[#params + 1] = to_type(p) end
-    return { kind = "fun", params = params, ret = to_type(node.ret) }
+    for _, p in ipairs(node.params) do params[#params + 1] = to_type(p, sums) end
+    return { kind = "fun", params = params, ret = to_type(node.ret, sums) }
   end
   return ANY
 end
@@ -62,6 +68,7 @@ local function same(a, b)
   if a.kind == "any" or b.kind == "any" then return true end
   if a.kind ~= b.kind then return false end
   if a.kind == "nullable" then return same(a.base, b.base) end
+  if a.kind == "sum" then return a.name == b.name end
   if a.kind == "list" then return same(a.elem, b.elem) end
   if a.kind == "record" then
     if #a.order ~= #b.order then return false end
@@ -131,6 +138,7 @@ function M.format_type(t)
     for i, name in ipairs(t.order) do fields[i] = name .. ": " .. M.format_type(t.fields[name]) end
     return "{ " .. table.concat(fields, ", ") .. " }"
   end
+  if t.kind == "sum" then return t.name end
   if t.kind ~= "fun" then return t.kind end
   local params = {}
   for i, p in ipairs(t.params) do params[i] = M.format_type(p) end
@@ -276,26 +284,31 @@ function Checker:decl_type(node)
   if node.params then
     local params = {}
     for i = 1, #node.params do
-      params[i] = to_type(node.param_types and node.param_types[i])
+      params[i] = to_type(node.param_types and node.param_types[i], self.types)
     end
-    return { kind = "fun", params = params, ret = node.ret_type and to_type(node.ret_type) or ANY }
+    return { kind = "fun", params = params, ret = node.ret_type and to_type(node.ret_type, self.types) or ANY }
   end
-  return node.value_type and to_type(node.value_type) or ANY
+  return node.value_type and to_type(node.value_type, self.types) or ANY
 end
 
 local ARITH = { ["+"]=true, ["-"]=true, ["*"]=true, ["/"]=true, ["%"]=true }
 local CMP = { ["=="]=true, ["~="]=true, ["<"]=true, ["<="]=true, [">"]=true, [">="]=true }
 
--- build the variant registry from all top-level type declarations
+-- build the variant registry from all top-level type declarations. Every type name is
+-- registered first, so a field type can name a type declared later, or its own type.
 function Checker:build_registry(program)
   self.types = {}
   self.ctor_owner = {}
   self.type_decls = {}
   for _, node in ipairs(program.stmts) do
     if node.kind == "type_decl" then
-      local entry = { ctors = {}, fields = {} }
-      self.types[node.name] = entry
+      self.types[node.name] = { ctors = {}, fields = {} }
       self.type_decls[node.name] = self:decl(node.name, "type", node.name_tok, node)
+    end
+  end
+  for _, node in ipairs(program.stmts) do
+    if node.kind == "type_decl" then
+      local entry = self.types[node.name]
       for _, v in ipairs(node.variants) do
         if self.ctor_owner[v.name] then
           local prev = self.ctor_owner[v.name].type
@@ -308,12 +321,25 @@ function Checker:build_registry(program)
         end
         entry.ctors[#entry.ctors + 1] = v.name
         if v.positional then
-          self.ctor_owner[v.name] = { type = node.name, positional = true, arity = v.arity }
+          local arg_types = {}
+          for i = 1, v.arity do
+            local tn = v.arg_types and v.arg_types[i]
+            self:bind_annotation(tn)
+            arg_types[i] = to_type(tn, self.types)
+          end
+          self.ctor_owner[v.name] = { type = node.name, positional = true, arity = v.arity,
+                                      arg_types = arg_types }
         else
           entry.fields[v.name] = v.fields
-          local fieldset = {}
-          for _, f in ipairs(v.fields) do fieldset[f] = true end
-          self.ctor_owner[v.name] = { type = node.name, fields = v.fields, fieldset = fieldset }
+          local fieldset, field_types = {}, {}
+          for i, f in ipairs(v.fields) do
+            local tn = v.field_types and v.field_types[i]
+            self:bind_annotation(tn)
+            fieldset[f] = true
+            field_types[f] = to_type(tn, self.types)
+          end
+          self.ctor_owner[v.name] = { type = node.name, fields = v.fields, fieldset = fieldset,
+                                      field_types = field_types }
         end
         self.ctor_owner[v.name].decl = self:decl(v.name, "enumMember", v.name_tok, node)
       end
@@ -711,11 +737,11 @@ function Checker:check_binding(node, env)
     local s = scope(env)
     for i = 1, #node.params do
       local tok = node.param_toks and node.param_toks[i]
-      self:declare(s, node.params[i], to_type(node.param_types and node.param_types[i]),
+      self:declare(s, node.params[i], to_type(node.param_types and node.param_types[i], self.types),
         tok and self:decl(node.params[i], "parameter", tok, node))
     end
     local mark = #self.diags
-    local rt = node.ret_type and to_type(node.ret_type)
+    local rt = node.ret_type and to_type(node.ret_type, self.types)
     local bodyt = rt and self:check_against(node.value, s, { type = rt }) or self:synth(node.value, s)
     if rt then
       if not fits(bodyt, rt) then
@@ -728,7 +754,7 @@ function Checker:check_binding(node, env)
       end
     end
   else
-    local dt = node.value_type and to_type(node.value_type)
+    local dt = node.value_type and to_type(node.value_type, self.types)
     local vt = dt and self:check_against(node.value, env, { type = dt }) or self:synth(node.value, env)
     if dt then
       if not fits(vt, dt) then
