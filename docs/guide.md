@@ -283,6 +283,31 @@ let bump (x: number?) = x + 1
 arithmetic '+' expects number, got number?
 ```
 
+`[T]` is a list of `T`s, and `{ x: T, y: U }` is a record with those fields. A record
+can have more fields than its type names. `xs[i]` and `r.x` have the element and field
+types.
+
+```egg
+let total (xs: [number]) = xs[1] + xs[2]
+let label (p: { name: string }) = "point " .. p.name
+print(total([3, 4]))
+print(label({ name = "a", x = 1 }))
+```
+```output
+7
+point a
+```
+
+Reading a field the record doesn't have is an error:
+
+```egg
+let p = { x = 1 }
+print(p.y)
+```
+```error
+{ x: number } has no field 'y'
+```
+
 On a declared sum type, `match` must cover every constructor. Miss one and the
 checker names it:
 
