@@ -28,6 +28,9 @@ end
 -- `[T]`, a list of T
 local function list_of(t) return { kind = "list", elem = t } end
 
+-- The element type of a list type; any for anything else.
+local function elem_type(t) return t.kind == "list" and t.elem or ANY end
+
 -- `{ x: T, … }`: fields maps each name to its type; order lists the names as written.
 local function record_of(order, fields) return { kind = "record", fields = fields, order = order } end
 
@@ -395,8 +398,23 @@ function Checker:synth_node(node, env)
     return lookup(env, node.name) or ANY
   end
   if k == "lua_raw" or k == "hole" then return ANY end
-  if k == "field" then self:synth(node.obj, env); return ANY end
-  if k == "index" then self:synth(node.obj, env); self:synth(node.key, env); return ANY end
+  if k == "field" or k == "index" then
+    local ot = self:synth(node.obj, env)
+    local kt = k == "index" and self:synth(node.key, env)
+    local what = k == "field" and "field access" or "index"
+    if ot.kind == "nullable" and (ot.base.kind == "list" or ot.base.kind == "record") then
+      self:err(what .. " expects " .. tyname(ot.base) .. ", got " .. tyname(ot), node)
+      return ANY
+    end
+    if k == "field" and ot.kind == "record" then
+      if ot.fields[node.name] then return ot.fields[node.name] end
+      self:err(tyname(ot) .. " has no field '" .. node.name .. "'", node)
+    elseif k == "index" and ot.kind == "list" then
+      if not fits(kt, NUMBER) then self:err("index expects number, got " .. tyname(kt), node.key) end
+      return ot.elem
+    end
+    return ANY
+  end
   if k == "binop" then
     local lt, rt = self:synth(node.lhs, env), self:synth(node.rhs, env)
     local op = node.op
@@ -458,8 +476,37 @@ function Checker:synth_node(node, env)
     for _, st in ipairs(node.stmts) do self:check_binding(st, s) end
     return self:synth(node.result, s)
   end
-  if k == "array" then for _, it in ipairs(node.items) do self:synth(it, env) end; return ANY end
-  if k == "table" then for _, f in ipairs(node.fields) do self:synth(f.value, env) end; return ANY end
+  if k == "array" then
+    local et
+    for _, it in ipairs(node.items) do
+      local t = self:synth(it, env)
+      et = et and join(et, t) or t
+    end
+    return list_of(et or ANY)
+  end
+  if k == "table" then
+    -- `{}` is used as an empty dict as well as an empty record
+    if #node.fields == 0 then return ANY end
+    local order, fields = {}, {}
+    for _, f in ipairs(node.fields) do
+      if not fields[f.key] then order[#order + 1] = f.key end
+      fields[f.key] = self:synth(f.value, env)
+    end
+    return record_of(order, fields)
+  end
+  if k == "record_update" then
+    local bt = self:synth(node.base, env)
+    local order, fields = {}, {}
+    if bt.kind == "record" then
+      for i, name in ipairs(bt.order) do order[i] = name; fields[name] = bt.fields[name] end
+    end
+    for _, f in ipairs(node.fields) do
+      local t = self:synth(f.value, env)
+      if not fields[f.key] then order[#order + 1] = f.key end
+      fields[f.key] = t
+    end
+    return bt.kind == "record" and record_of(order, fields) or ANY
+  end
   if k == "construct" then
     local bound = self.ctor_owner and self.ctor_owner[node.tag]
     if bound then self.binding_of[node] = bound.decl end
@@ -500,12 +547,14 @@ function Checker:synth_node(node, env)
     return ANY
   end
   if k == "comprehension" or k == "dict_comprehension" then
-    -- collection typing is cycle 2: generator variables are `any`, and the result is `any`
+    -- a generator over a list binds its element type; key/value generators and dict
+    -- comprehensions stay `any`
     local s = scope(env)
     for _, q in ipairs(node.quals) do
       if q.kind == "generator" then
-        self:synth(q.source, s)
-        self:declare(s, q.name, ANY, self:decl(q.name, "variable", q.name_tok, q))
+        local st = self:synth(q.source, s)
+        local vt = q.value_name and ANY or elem_type(st)
+        self:declare(s, q.name, vt, self:decl(q.name, "variable", q.name_tok, q))
         if q.value_name then
           self:declare(s, q.value_name, ANY, self:decl(q.value_name, "variable", q.value_name_tok, q))
         end
@@ -513,11 +562,17 @@ function Checker:synth_node(node, env)
         self:synth(q.cond, s)
       end
     end
-    if k == "comprehension" then self:synth(node.yield, s)
-    else self:synth(node.key, s); self:synth(node.value, s) end
+    if k == "comprehension" then return list_of(self:synth(node.yield, s)) end
+    self:synth(node.key, s); self:synth(node.value, s)
     return ANY
   end
-  if k == "range" then self:synth(node.from, env); self:synth(node.to, env); return ANY end
+  if k == "range" then
+    for _, e in ipairs({ node.from, node.to }) do
+      local t = self:synth(e, env)
+      if not fits(t, NUMBER) then self:err("range expects number, got " .. tyname(t), e) end
+    end
+    return list_of(NUMBER)
+  end
   return ANY
 end
 
