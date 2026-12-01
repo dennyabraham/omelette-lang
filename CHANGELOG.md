@@ -12,6 +12,7 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - Unannotated code now gets list and record types: `let p = { x = 1 }` followed by `p.y` used to pass `omelette check` and is now an error.
 - Array, tuple and record patterns, in `match` and in a destructuring `let`, bind names with the element and field types of the value they match.
 - Sum-type fields can have types: `Circle { radius: number }`, `Node(l: Tree, r: Tree)`. Building a value checks each typed field, such as `field 'radius' of 'Circle' expects number, got string`, and a constructor pattern binds its fields with their types. A field without a type is `any`.
+- A constructor pattern binds its fields' types even when the matched value has no annotation: `match s with | Circle { radius } -> radius .. "x"` used to pass `omelette check` and is now an error.
 - A sum type's name is a type in annotations, such as `let area (s: Shape)`. A value annotated with a sum type's name used to accept anything and is now checked. A constructor's value now has its sum type, so passing `Circle { radius = 1 }` where a `number` is declared is an error.
 
 ## [0.3.1]
