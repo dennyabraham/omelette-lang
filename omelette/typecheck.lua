@@ -195,14 +195,29 @@ function Checker:let_decl(node)
   return node.name_tok and self:decl(node.name, node.params and "function" or "variable", node.name_tok, node)
 end
 
--- declares each variable a pattern binds, as `any`
--- Declares the pattern's variables. A pattern that is just a variable binds `ty` (the
--- matched value's type, any by default); variables nested in a pattern are any.
-function Checker:declare_pattern(pat, env, ty)
-  local vars = {}; collect_pattern_vars(pat, vars)
-  for _, v in ipairs(vars) do
-    local t = (v == pat and ty) or ANY
-    self:declare(env, v.name, t, self:decl(v.name, "variable", v, v))
+-- Declares the pattern's variables, matching the pattern against `ty`, the matched
+-- value's type (any by default). A variable binds `ty`; an array pattern's elements match
+-- a list's element type; a record pattern's fields match a record type's fields, and a
+-- field the type doesn't have is reported at `at`. Anything else binds any below it.
+function Checker:declare_pattern(pat, env, ty, at)
+  ty = ty or ANY
+  local k = pat.kind
+  if k == "var" then
+    self:declare(env, pat.name, ty, self:decl(pat.name, "variable", pat, pat))
+  elseif k == "array_pat" then
+    for _, p in ipairs(pat.elems) do self:declare_pattern(p, env, elem_type(ty), at) end
+  elseif k == "record_pat" then
+    for _, f in ipairs(pat.fields) do
+      local ft = ANY
+      if ty.kind == "record" then
+        ft = ty.fields[f.key]
+        if not ft then self:err(tyname(ty) .. " has no field '" .. f.key .. "'", at); ft = ANY end
+      end
+      self:declare_pattern(f.pat, env, ft, at)
+    end
+  else
+    local vars = {}; collect_pattern_vars(pat, vars)
+    for _, v in ipairs(vars) do self:declare(env, v.name, ANY, self:decl(v.name, "variable", v, v)) end
   end
 end
 
@@ -592,7 +607,7 @@ end
 function Checker:enter_case(c, node, env, subject_t)
   self:validate_pattern(c.pattern, node)
   local s = scope(env)
-  self:declare_pattern(c.pattern, s, subject_t)
+  self:declare_pattern(c.pattern, s, subject_t, node)
   if c.guard then self:synth(c.guard, s) end
   return s
 end
@@ -684,10 +699,8 @@ end
 -- check a `let` binding and add it to the scope
 function Checker:check_binding(node, env)
   if node.pattern then
-    -- destructuring let: check the value (so type errors inside it still surface), and
-    -- declare the bound names as `any` (dynamic this cycle — no typed destructuring yet)
-    self:synth(node.value, env)
-    self:declare_pattern(node.pattern, env)
+    -- destructuring let: the pattern's names take their types from the value's
+    self:declare_pattern(node.pattern, env, self:synth(node.value, env), node)
     return
   end
   if node.param_types then for _, t in pairs(node.param_types) do self:bind_annotation(t) end end
@@ -736,7 +749,7 @@ function M.check(program)
   for _, node in ipairs(program.stmts) do
     if node.kind == "let" then
       if node.pattern then
-        -- destructuring let: declare each bound name as `any` (dynamic this cycle)
+        -- destructuring let: declare each bound name as `any`; pass 2 gives them types
         c:declare_pattern(node.pattern, genv)
       else
         c:declare(genv, node.name, c:decl_type(node), c:let_decl(node))
