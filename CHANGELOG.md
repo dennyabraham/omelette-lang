@@ -8,6 +8,9 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - Nullable types: `T?`, such as `number?`, is a `T` or `nil`. A `T?` can't be used as a `T` until it's checked with `x == nil`, `x ~= nil` or a `match` with a `nil` arm; inside the check, `x` is a `T`. `x or d`, with `d` a `T`, is a `T`.
 - Unannotated code now gets inferred `T?` types: `let x = if c then 1 else nil` followed by `x + 1` used to pass `omelette check` and is now an error.
 - In a `match` on an annotated value, a variable pattern such as `| n ->` now has that value's type instead of `any`.
+- List and record types: `[T]`, such as `[number]`, and `{ x: T, y: U }`. List and record literals, ranges and comprehensions have these types, and `xs[i]` and `r.x` have the element and field types. A record can have more fields than its type names. Reading a field a record's type doesn't have is an error, such as `{ x: number } has no field 'y'`.
+- Unannotated code now gets list and record types: `let p = { x = 1 }` followed by `p.y` used to pass `omelette check` and is now an error.
+- Array, tuple and record patterns, in `match` and in a destructuring `let`, bind names with the element and field types of the value they match.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.
