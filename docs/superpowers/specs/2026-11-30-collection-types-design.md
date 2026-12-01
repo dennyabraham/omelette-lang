@@ -1,7 +1,7 @@
 # Omelette — Collection Types Design
 
 **Date:** 2026-11-30
-**Status:** Draft, for review
+**Status:** Approved design, pre-implementation
 **Part of:** optional typing cycle 2, sub-project 3 (after nullable types; before field
 type annotations in sum types).
 
