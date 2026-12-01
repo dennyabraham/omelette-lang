@@ -15,8 +15,8 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 ## Now / Next — optional typing, cycle 2
 
 - **Optional typing, cycle 2** — deepen the erased checker (never blocks runtime):
-  - **Collection types** `[T]` / `{ x: T }`, and typing the stdlib. `std.list`'s `min`,
-    `max`, `find` and `index_of` return `T?`.
+  - **Collection types** `[T]` / `{ x: T }`: list and record literals, indexing, fields,
+    comprehensions and patterns.
   - **Field type annotations** in sum-type declarations (`Circle { radius: number }`), then
     type `construct` / `ctor_pat` payloads against them.
   _Source: optional-typing cycle-1 reviews._
@@ -29,6 +29,8 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
   aliases**, and **constructors as first-class function values** (construction is inlined
   today). Since types are erased, this is mostly a *checker + annotation* feature. _Value:
   Medium · Effort: Medium-High · Fit: OK — do it if you want the optional-typing story to grow._
+  Then **typing the stdlib**: the checker reads the types of a required module, and
+  `std.list` gets generic signatures. `min`, `max`, `find` and `index_of` return `T?`.
 
 - **Sum-type checker depth** — **Rust-strict guards** (a guarded-only constructor is
   non-exhaustive), **redundant / unreachable-arm warnings**, and a **`warning` severity** in
