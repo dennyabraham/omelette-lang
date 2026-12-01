@@ -551,9 +551,16 @@ function Checker:synth_node(node, env)
   if k == "construct" then
     local bound = self.ctor_owner and self.ctor_owner[node.tag]
     if bound then self.binding_of[node] = bound.decl end
+    local owner = bound
     if node.positional then
-      for _, a in ipairs(node.args) do self:synth(a, env) end
-      local owner = self.ctor_owner and self.ctor_owner[node.tag]
+      local typed = owner and owner.positional and #node.args == owner.arity
+      for i, a in ipairs(node.args) do
+        if typed then
+          self:check_field(a, owner.arg_types[i], "argument " .. i, node.tag, env)
+        else
+          self:synth(a, env)
+        end
+      end
       if owner then
         if not owner.positional then
           self:err("constructor '" .. node.tag .. "' takes named fields, not positional arguments", node)
@@ -562,10 +569,16 @@ function Checker:synth_node(node, env)
             .. " argument" .. (owner.arity == 1 and "" or "s") .. ", got " .. #node.args, node)
         end
       end
-      return ANY
+      return owner and sum_of(owner.type) or ANY
     end
-    for _, f in ipairs(node.fields) do self:synth(f.value, env) end
-    local owner = self.ctor_owner and self.ctor_owner[node.tag]
+    for _, f in ipairs(node.fields) do
+      local ft = owner and owner.field_types and owner.field_types[f.key]
+      if ft then
+        self:check_field(f.value, ft, "field '" .. f.key .. "'", node.tag, env)
+      else
+        self:synth(f.value, env)
+      end
+    end
     if owner then
       if owner.positional then
         self:err("constructor '" .. node.tag .. "' takes positional arguments, not named fields", node)
@@ -585,7 +598,7 @@ function Checker:synth_node(node, env)
         end
       end
     end
-    return ANY
+    return owner and sum_of(owner.type) or ANY
   end
   if k == "comprehension" or k == "dict_comprehension" then
     -- a generator over a list binds its element type; key/value generators and dict
@@ -695,6 +708,15 @@ function Checker:check_against(node, env, want, branch)
   end
   self.type_of[node] = t
   return t
+end
+
+-- Checks a constructor's field value against the field's type, the way a call argument
+-- is checked. what names the field (`field 'radius'` or `argument 1`).
+function Checker:check_field(value, ft, what, tag, env)
+  local t = self:check_against(value, env, { type = ft })
+  if not fits(t, ft) then
+    self:err(what .. " of '" .. tag .. "' expects " .. tyname(ft) .. ", got " .. tyname(t), value)
+  end
 end
 
 function Checker:synth_call(fnnode, args, callnode, env)
