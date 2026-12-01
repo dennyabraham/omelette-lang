@@ -367,11 +367,40 @@ function Parser:parse_statement()
   return self:parse_expr()
 end
 
+-- A `?` after a type makes it nullable; a second one is an error.
+function Parser:accept_nullable()
+  if not self:at("punct", "?") then return nil end
+  self:next()
+  if self:at("punct", "?") then self:fail("a type can be made nullable only once") end
+  return true
+end
+
 -- parse a type expression (only in annotation position): a type name
--- (number/string/boolean/any/… as idents, or the nil keyword), or a function
--- type `(T1, T2) -> R`. A type name followed by `?` is nullable: `number?`.
+-- (number/string/boolean/any/… as idents, or the nil keyword), a function
+-- type `(T1, T2) -> R`, a list type `[T]` or a record type `{ x: T, y: U }`.
+-- A type name, list or record type followed by `?` is nullable: `number?`.
 function Parser:parse_type()
   local t = self:peek()
+  if self:at("punct", "[") then
+    self:next()
+    local elem = self:parse_type()
+    self:expect("punct", "]")
+    return self:finish({ kind = "list_type", elem = elem, nullable = self:accept_nullable() }, t)
+  end
+  if self:at("punct", "{") then
+    self:next()
+    if self:at("punct", "}") then self:fail("a record type needs at least one field") end
+    local fields, seen = {}, {}
+    repeat
+      local key = self:expect("ident")
+      if seen[key.value] then self:fail("field '" .. key.value .. "' named twice in a record type") end
+      seen[key.value] = true
+      self:expect("op", ":")
+      fields[#fields + 1] = { key = key.value, key_tok = key, type = self:parse_type() }
+    until not self:accept_comma()
+    self:expect("punct", "}")
+    return self:finish({ kind = "record_type", fields = fields, nullable = self:accept_nullable() }, t)
+  end
   if self:at("punct", "(") then
     self:next()
     local params = {}
@@ -386,13 +415,7 @@ function Parser:parse_type()
   local name
   if self:at("keyword", "nil") then self:next(); name = "nil"
   else name = self:expect("ident").value end
-  local nullable = false
-  if self:at("punct", "?") then
-    self:next()
-    nullable = true
-    if self:at("punct", "?") then self:fail("a type can be made nullable only once") end
-  end
-  return self:finish({ kind = "type_name", name = name, nullable = nullable or nil }, t)
+  return self:finish({ kind = "type_name", name = name, nullable = self:accept_nullable() }, t)
 end
 
 -- a let pattern must always match; literal and constructor patterns are refutable.

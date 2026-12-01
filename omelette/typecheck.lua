@@ -25,11 +25,24 @@ local function name_type(n)
   return ANY  -- "any" and any unknown / cycle-2 type name
 end
 
+-- `[T]`, a list of T
+local function list_of(t) return { kind = "list", elem = t } end
+
+-- `{ x: T, … }`: fields maps each name to its type; order lists the names as written.
+local function record_of(order, fields) return { kind = "record", fields = fields, order = order } end
+
 -- convert a parse_type AST node (or false/nil for untyped) to a type rep
 local function to_type(node)
   if not node then return ANY end
-  if node.kind == "type_name" then
-    local t = name_type(node.name)
+  if node.kind == "type_name" or node.kind == "list_type" or node.kind == "record_type" then
+    local t
+    if node.kind == "type_name" then t = name_type(node.name)
+    elseif node.kind == "list_type" then t = list_of(to_type(node.elem))
+    else
+      local order, fields = {}, {}
+      for i, f in ipairs(node.fields) do order[i] = f.key; fields[f.key] = to_type(f.type) end
+      t = record_of(order, fields)
+    end
     return node.nullable and nullable(t) or t
   end
   if node.kind == "fun_type" then
@@ -46,6 +59,14 @@ local function same(a, b)
   if a.kind == "any" or b.kind == "any" then return true end
   if a.kind ~= b.kind then return false end
   if a.kind == "nullable" then return same(a.base, b.base) end
+  if a.kind == "list" then return same(a.elem, b.elem) end
+  if a.kind == "record" then
+    if #a.order ~= #b.order then return false end
+    for name, t in pairs(a.fields) do
+      if not b.fields[name] or not same(t, b.fields[name]) then return false end
+    end
+    return true
+  end
   if a.kind == "fun" then
     if #a.params ~= #b.params then return false end
     for i = 1, #a.params do
@@ -65,6 +86,14 @@ local function fits(actual, expected)
     if actual.kind == "nullable" then return same(actual.base, expected.base) end
     return fits(actual, expected.base)
   end
+  -- values can't be changed after they're made, so lists and record fields fit by element
+  if actual.kind == "list" and expected.kind == "list" then return fits(actual.elem, expected.elem) end
+  if actual.kind == "record" and expected.kind == "record" then
+    for name, t in pairs(expected.fields) do
+      if not actual.fields[name] or not fits(actual.fields[name], t) then return false end
+    end
+    return true
+  end
   return same(actual, expected)
 end
 
@@ -75,14 +104,30 @@ local function join(a, b)
   if same(a, b) then return a end
   if a.kind == "nil" then return nullable(b) end
   if b.kind == "nil" then return nullable(a) end
+  if a.kind == "list" and b.kind == "list" then return list_of(join(a.elem, b.elem)) end
+  if a.kind == "record" and b.kind == "record" and #a.order == #b.order then
+    local fields = {}
+    for _, name in ipairs(a.order) do
+      if not b.fields[name] then return ANY end
+      fields[name] = join(a.fields[name], b.fields[name])
+    end
+    return record_of(a.order, fields)
+  end
   if a.kind == "nullable" and same(a.base, b) then return a end
   if b.kind == "nullable" and same(b.base, a) then return b end
   return ANY
 end
 
--- A type as source text: `number`, `number?`, `(number, string) -> boolean`.
+-- A type as source text: `number`, `number?`, `(number, string) -> boolean`, `[number]`,
+-- `{ x: number, y: string }`.
 function M.format_type(t)
   if t.kind == "nullable" then return M.format_type(t.base) .. "?" end
+  if t.kind == "list" then return "[" .. M.format_type(t.elem) .. "]" end
+  if t.kind == "record" then
+    local fields = {}
+    for i, name in ipairs(t.order) do fields[i] = name .. ": " .. M.format_type(t.fields[name]) end
+    return "{ " .. table.concat(fields, ", ") .. " }"
+  end
   if t.kind ~= "fun" then return t.kind end
   local params = {}
   for i, p in ipairs(t.params) do params[i] = M.format_type(p) end
@@ -201,6 +246,10 @@ function Checker:bind_annotation(t)
   elseif t.kind == "fun_type" then
     for _, p in ipairs(t.params) do self:bind_annotation(p) end
     self:bind_annotation(t.ret)
+  elseif t.kind == "list_type" then
+    self:bind_annotation(t.elem)
+  elseif t.kind == "record_type" then
+    for _, f in ipairs(t.fields) do self:bind_annotation(f.type) end
   end
 end
 
