@@ -89,6 +89,19 @@ h.describe("lsp semantic tokens", function()
     h.eq(found["1:31"], { 1, 31, 5, "type", false })
     h.eq(found["1:41"], { 1, 41, 1, "parameter", false })
   end)
+  h.it("classifies field names and field types in a type declaration", function()
+    local found = {}
+    for _, row in ipairs(rows("type Tree = Leaf(n: number) | Node(l: Tree, r: Tree)\ntype S = C { x: number }")) do
+      found[row[1] .. ":" .. row[2]] = row
+    end
+    h.eq(found["0:17"], { 0, 17, 1, "property", true })
+    h.eq(found["0:20"], { 0, 20, 6, "type", false })
+    h.eq(found["0:35"], { 0, 35, 1, "property", true })
+    h.eq(found["0:38"], { 0, 38, 4, "type", false })
+    h.eq(found["0:47"], { 0, 47, 4, "type", false })
+    h.eq(found["1:13"], { 1, 13, 1, "property", true })
+    h.eq(found["1:16"], { 1, 16, 6, "type", false })
+  end)
   h.it("classifies uses by their binding", function()
     local r = rows("let f x = x\nlet y = f(1)")
     h.eq(r[5], { 0, 10, 1, "parameter", false })

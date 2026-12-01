@@ -502,24 +502,34 @@ function Parser:parse_type_decl()
     if not cname.value:sub(1, 1):match("%u") then
       self:fail("constructor names must be capitalized")
     end
+    -- a field is a name with an optional `: type`; names, tokens and types (false when
+    -- untyped) go in the three lists by index
+    local function field(names, toks, types)
+      local tok = self:expect("ident")
+      local i = #names + 1
+      names[i], toks[i], types[i] = tok.value, tok, false
+      if self:at("op", ":") then self:next(); types[i] = self:parse_type() end
+    end
     if self:at("punct", "(") then
       self:next()
-      local arity = 0
+      local names, toks, types = {}, {}, {}
       if not self:at("punct", ")") then
-        repeat self:expect("ident"); arity = arity + 1 until not self:accept_comma()
+        repeat field(names, toks, types) until not self:accept_comma()
       end
       self:expect("punct", ")")
-      variants[#variants + 1] = self:finish({ name = cname.value, name_tok = cname, positional = true, arity = arity }, cname)
+      variants[#variants + 1] = self:finish({ name = cname.value, name_tok = cname, positional = true,
+        arity = #names, arg_names = names, arg_toks = toks, arg_types = types }, cname)
     else
-      local vfields = {}
+      local vfields, toks, types = {}, {}, {}
       if self:at("punct", "{") then
         self:next()
         if not self:at("punct", "}") then
-          repeat vfields[#vfields + 1] = self:expect("ident").value until not self:accept_comma()
+          repeat field(vfields, toks, types) until not self:accept_comma()
         end
         self:expect("punct", "}")
       end
-      variants[#variants + 1] = self:finish({ name = cname.value, name_tok = cname, fields = vfields }, cname)
+      variants[#variants + 1] = self:finish({ name = cname.value, name_tok = cname, fields = vfields,
+        field_toks = toks, field_types = types }, cname)
     end
   until not (self:at("punct", "|") and self:next())
   return self:finish({ kind = "type_decl", name = name, name_tok = name_tok, is_pub = is_pub, variants = variants,

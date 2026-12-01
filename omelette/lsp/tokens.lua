@@ -34,7 +34,10 @@ local function classify(node, out, seen)
     for _, t in ipairs(node.param_toks or {}) do mark(t, "parameter", true) end
   elseif k == "type_decl" then
     mark(node.name_tok, "type", true)
-    for _, v in ipairs(node.variants) do mark(v.name_tok, "enumMember", true) end
+    for _, v in ipairs(node.variants) do
+      mark(v.name_tok, "enumMember", true)
+      for _, t in ipairs(v.field_toks or v.arg_toks or {}) do mark(t, "property", true) end
+    end
   elseif k == "type_name" then
     mark_start(node, "type", false)
   elseif k == "construct" or k == "ctor_pat" then
