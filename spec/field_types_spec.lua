@@ -86,3 +86,30 @@ h.describe("field types: building a value", function()
     h.eq(type_of(SHAPE, "{ (Circle { radius = 1 }) with radius = 2 }"), nil)
   end)
 end)
+
+h.describe("field types: patterns", function()
+  h.it("binds named fields with their types", function()
+    one(SHAPE .. '\nlet f (s: Shape) = match s with | Circle { radius } -> radius .. "x" | _ -> ""',
+      "'..' expects string, got number")
+  end)
+  h.it("binds positional fields by position, and nested patterns", function()
+    one(TREE .. "\nlet f (t: Tree) = match t with | Node(l, r) -> l + 1 | _ -> 0",
+      "arithmetic '+' expects number, got Tree")
+    one(TREE .. '\nlet f (t: Tree) = match t with | Node(Leaf(n), r) -> n .. "x" | _ -> ""',
+      "'..' expects string, got number")
+  end)
+  h.it("rejects a constructor pattern on another type", function()
+    one(SHAPE .. "\n" .. OPTION .. "\nlet f (o: Option) = match o with | Circle { radius } -> 0 | _ -> 0",
+      "constructor pattern 'Circle' expects Shape, got Option")
+  end)
+  h.it("binds field types on an unannotated subject, with no type error", function()
+    one(SHAPE .. '\nlet area s = match s with | Circle { radius } -> radius .. "x" | _ -> ""',
+      "'..' expects string, got number")
+  end)
+  h.it("binds field types on a nullable subject only after a nil arm", function()
+    clean(SHAPE .. "\nlet f (s: Shape?) = match s with | nil -> 0 | Circle { radius } -> radius + 1 | _ -> 0")
+    one(SHAPE .. '\nlet f (s: Shape?) = match s with | nil -> "" | Circle { radius } -> radius .. "x" | _ -> ""',
+      "'..' expects string, got number")
+    clean(SHAPE .. '\nlet f (s: Shape?) = match s with | Circle { radius } -> radius .. "x" | _ -> ""')
+  end)
+end)

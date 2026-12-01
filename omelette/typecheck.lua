@@ -206,7 +206,9 @@ end
 -- Declares the pattern's variables, matching the pattern against `ty`, the matched
 -- value's type (any by default). A variable binds `ty`; an array pattern's elements match
 -- a list's element type; a record pattern's fields match a record type's fields, and a
--- field the type doesn't have is reported at `at`. Anything else binds any below it.
+-- field the type doesn't have is reported at `at`; a constructor pattern's fields match
+-- their declared types, and a pattern on another type is reported at `at`. Anything else
+-- binds any below it.
 function Checker:declare_pattern(pat, env, ty, at)
   ty = ty or ANY
   local k = pat.kind
@@ -222,6 +224,23 @@ function Checker:declare_pattern(pat, env, ty, at)
         if not ft then self:err(tyname(ty) .. " has no field '" .. f.key .. "'", at); ft = ANY end
       end
       self:declare_pattern(f.pat, env, ft, at)
+    end
+  elseif k == "ctor_pat" then
+    -- an arm that matches holds this constructor, so its fields have their declared types,
+    -- on a subject of its sum type or of type any
+    local owner = self.ctor_owner[pat.tag]
+    local typed = owner and (ty.kind == "any" or (ty.kind == "sum" and ty.name == owner.type))
+    if owner and not typed and ty.kind ~= "nullable" then
+      self:err("constructor pattern '" .. pat.tag .. "' expects " .. owner.type .. ", got " .. tyname(ty), at)
+    end
+    if pat.positional then
+      local by_position = typed and owner.positional and #pat.args == owner.arity
+      for i, p in ipairs(pat.args) do
+        self:declare_pattern(p, env, by_position and owner.arg_types[i] or ANY, at)
+      end
+    else
+      local by_name = typed and owner.field_types or {}
+      for _, f in ipairs(pat.fields) do self:declare_pattern(f.pat, env, by_name[f.key] or ANY, at) end
     end
   else
     local vars = {}; collect_pattern_vars(pat, vars)
