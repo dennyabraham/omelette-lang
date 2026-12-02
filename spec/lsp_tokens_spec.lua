@@ -102,6 +102,11 @@ h.describe("lsp semantic tokens", function()
     h.eq(found["1:13"], { 1, 13, 1, "property", true })
     h.eq(found["1:16"], { 1, 16, 6, "type", false })
   end)
+  h.it("classifies a type variable as a type", function()
+    local found = {}
+    for _, row in ipairs(rows("let f (x: 'a) = x")) do found[row[1] .. ":" .. row[2]] = row end
+    h.eq(found["0:10"], { 0, 10, 2, "type", false })
+  end)
   h.it("classifies uses by their binding", function()
     local r = rows("let f x = x\nlet y = f(1)")
     h.eq(r[5], { 0, 10, 1, "parameter", false })

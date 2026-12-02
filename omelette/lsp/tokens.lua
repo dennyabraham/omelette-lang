@@ -12,7 +12,7 @@ local INDEX = {}
 for i, name in ipairs(M.LEGEND.tokenTypes) do INDEX[name] = i - 1 end
 
 local LEXER_CLASS = { keyword = "keyword", string = "string", number = "number",
-                      op = "operator", ident = "variable" }
+                      op = "operator", ident = "variable", tyvar = "type" }
 
 local function key(line, col) return line .. ":" .. col end
 

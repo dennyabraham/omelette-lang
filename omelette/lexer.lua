@@ -89,6 +89,13 @@ function M.tokenize(source, opts)
         while i < eol do advance() end
         push("string", text, sline, startcol)
       end
+    elseif c == "'" and source:sub(i + 1, i + 1):match("[%a_]") then
+      -- a type variable: 'a
+      local startcol = col
+      advance()
+      local buf = {}
+      while i <= n and peek():match("[%w_]") do buf[#buf + 1] = advance() end
+      push("tyvar", table.concat(buf), line, startcol)
     elseif c:match("%d") then
       local startcol = col
       local buf = {}

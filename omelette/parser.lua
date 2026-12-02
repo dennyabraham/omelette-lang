@@ -412,6 +412,10 @@ function Parser:parse_type()
     local ret = self:parse_type()
     return self:finish({ kind = "fun_type", params = params, ret = ret }, t)
   end
+  if self:at("tyvar") then
+    local name = self:next().value
+    return self:finish({ kind = "type_var", name = name, nullable = self:accept_nullable() }, t)
+  end
   local name
   if self:at("keyword", "nil") then self:next(); name = "nil"
   else name = self:expect("ident").value end
