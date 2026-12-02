@@ -39,27 +39,46 @@ local function elem_type(t) return t.kind == "list" and t.elem or ANY end
 -- `{ x: T, … }`: fields maps each name to its type; order lists the names as written.
 local function record_of(order, fields) return { kind = "record", fields = fields, order = order } end
 
+-- A type variable `'a`, compared by identity: each function signature makes its own.
+local function var_of(name) return { kind = "var", name = name } end
+
 -- convert a parse_type AST node (or false/nil for untyped) to a type rep; sums holds the
--- declared sum-type names
-local function to_type(node, sums)
+-- declared sum-type names, and tvars (optional) maps a type variable's name to the
+-- variable in force. A type variable it can't resolve is any.
+local function to_type(node, sums, tvars)
   if not node then return ANY end
-  if node.kind == "type_name" or node.kind == "list_type" or node.kind == "record_type" then
+  local k = node.kind
+  if k == "type_name" or k == "type_var" or k == "list_type" or k == "record_type" then
     local t
-    if node.kind == "type_name" then t = name_type(node.name, sums)
-    elseif node.kind == "list_type" then t = list_of(to_type(node.elem, sums))
+    if k == "type_name" then t = name_type(node.name, sums)
+    elseif k == "type_var" then t = tvars and tvars(node.name) or ANY
+    elseif k == "list_type" then t = list_of(to_type(node.elem, sums, tvars))
     else
       local order, fields = {}, {}
-      for i, f in ipairs(node.fields) do order[i] = f.key; fields[f.key] = to_type(f.type, sums) end
+      for i, f in ipairs(node.fields) do order[i] = f.key; fields[f.key] = to_type(f.type, sums, tvars) end
       t = record_of(order, fields)
     end
     return node.nullable and nullable(t) or t
   end
-  if node.kind == "fun_type" then
+  if k == "fun_type" then
     local params = {}
-    for _, p in ipairs(node.params) do params[#params + 1] = to_type(p, sums) end
-    return { kind = "fun", params = params, ret = to_type(node.ret, sums) }
+    for _, p in ipairs(node.params) do params[#params + 1] = to_type(p, sums, tvars) end
+    return { kind = "fun", params = params, ret = to_type(node.ret, sums, tvars) }
   end
   return ANY
+end
+
+-- Calls f on each type_var node in a parse_type AST node.
+local function each_type_var(node, f)
+  if not node then return end
+  local k = node.kind
+  if k == "type_var" then f(node)
+  elseif k == "list_type" then each_type_var(node.elem, f)
+  elseif k == "record_type" then for _, fl in ipairs(node.fields) do each_type_var(fl.type, f) end
+  elseif k == "fun_type" then
+    for _, p in ipairs(node.params) do each_type_var(p, f) end
+    each_type_var(node.ret, f)
+  end
 end
 
 -- Whether two types match exactly, apart from `any`, which matches anything. Used for
@@ -69,6 +88,7 @@ local function same(a, b)
   if a.kind ~= b.kind then return false end
   if a.kind == "nullable" then return same(a.base, b.base) end
   if a.kind == "sum" then return a.name == b.name end
+  if a.kind == "var" then return a == b end
   if a.kind == "list" then return same(a.elem, b.elem) end
   if a.kind == "record" then
     if #a.order ~= #b.order then return false end
@@ -139,6 +159,7 @@ function M.format_type(t)
     return "{ " .. table.concat(fields, ", ") .. " }"
   end
   if t.kind == "sum" then return t.name end
+  if t.kind == "var" then return "'" .. t.name end
   if t.kind ~= "fun" then return t.kind end
   local params = {}
   for i, p in ipairs(t.params) do params[i] = M.format_type(p) end
@@ -147,8 +168,9 @@ end
 local tyname = M.format_type
 
 -- scoped environment
--- Each scope maps a name to its type (vars) and to the declaration that binds it (decls).
-local function scope(parent) return { vars = {}, decls = {}, parent = parent } end
+-- Each scope maps a name to its type (vars), to the declaration that binds it (decls), and
+-- a type variable's name to the variable in force (tvars).
+local function scope(parent) return { vars = {}, decls = {}, tvars = {}, parent = parent } end
 local function lookup_in(env, map, name)
   local e = env
   while e do
@@ -159,6 +181,8 @@ local function lookup_in(env, map, name)
 end
 local function lookup(env, name) return lookup_in(env, "vars", name) end
 local function lookup_decl(env, name) return lookup_in(env, "decls", name) end
+-- The type variables in force in env, as a lookup function for to_type.
+local function tvars_in(env) return function(name) return env and lookup_in(env, "tvars", name) end end
 
 -- collects the pattern's `var` nodes
 local function collect_pattern_vars(pat, out)
@@ -175,7 +199,7 @@ end
 local Checker = {}
 Checker.__index = Checker
 local function new_checker()
-  return setmetatable({ diags = {}, binding_of = {}, type_of = {}, decl_at = {} }, Checker)
+  return setmetatable({ diags = {}, binding_of = {}, type_of = {}, decl_at = {}, sig_memo = {} }, Checker)
 end
 function Checker:err(msg, node)
   self.diags[#self.diags + 1] = errors.new(msg, node.line or 1, node.col or 1, nil, node.end_line, node.end_col)
@@ -298,16 +322,53 @@ function Checker:bind_annotation(t)
   end
 end
 
--- the declared type of a top-level/local binding (for the environment)
-function Checker:decl_type(node)
+-- The type variables a function `let`'s signature names, as name -> variable: a name in
+-- force in env means that variable, and a new name gets a variable of its own. Also
+-- returns the list of its own variables. Kept per node, so every pass shares them.
+function Checker:sig_vars(node, env)
+  local memo = self.sig_memo[node]
+  if memo then return memo.map, memo.own end
+  local map, own = {}, {}
+  local function add(tv)
+    if map[tv.name] then return end
+    local outer = env and lookup_in(env, "tvars", tv.name)
+    if outer then map[tv.name] = outer
+    else
+      map[tv.name] = var_of(tv.name)
+      own[#own + 1] = map[tv.name]
+    end
+  end
+  for i = 1, #node.params do each_type_var(node.param_types and node.param_types[i], add) end
+  each_type_var(node.ret_type, add)
+  self.sig_memo[node] = { map = map, own = own }
+  return map, own
+end
+
+-- to_type for a user annotation, reporting each type variable that isn't in force
+function Checker:annot(node, env)
+  local tvars = tvars_in(env)
+  each_type_var(node, function(tv)
+    if not tvars(tv.name) then
+      self:err("type variable '" .. tv.name .. " is not declared by an enclosing function's signature", tv)
+    end
+  end)
+  return to_type(node, self.types, tvars)
+end
+
+-- the declared type of a top-level/local binding (for the environment); a generic
+-- function's type lists its own variables in vars
+function Checker:decl_type(node, env)
   if node.params then
+    local map, own = self:sig_vars(node, env)
+    local function tvars(name) return map[name] end
     local params = {}
     for i = 1, #node.params do
-      params[i] = to_type(node.param_types and node.param_types[i], self.types)
+      params[i] = to_type(node.param_types and node.param_types[i], self.types, tvars)
     end
-    return { kind = "fun", params = params, ret = node.ret_type and to_type(node.ret_type, self.types) or ANY }
+    local ret = node.ret_type and to_type(node.ret_type, self.types, tvars) or ANY
+    return { kind = "fun", params = params, ret = ret, vars = #own > 0 and own or nil }
   end
-  return node.value_type and to_type(node.value_type, self.types) or ANY
+  return node.value_type and to_type(node.value_type, self.types, tvars_in(env)) or ANY
 end
 
 local ARITH = { ["+"]=true, ["-"]=true, ["*"]=true, ["/"]=true, ["%"]=true }
@@ -344,7 +405,7 @@ function Checker:build_registry(program)
           for i = 1, v.arity do
             local tn = v.arg_types and v.arg_types[i]
             self:bind_annotation(tn)
-            arg_types[i] = to_type(tn, self.types)
+            arg_types[i] = self:annot(tn, nil)
           end
           self.ctor_owner[v.name] = { type = node.name, positional = true, arity = v.arity,
                                       arg_types = arg_types }
@@ -355,7 +416,7 @@ function Checker:build_registry(program)
             local tn = v.field_types and v.field_types[i]
             self:bind_annotation(tn)
             fieldset[f] = true
-            field_types[f] = to_type(tn, self.types)
+            field_types[f] = self:annot(tn, nil)
           end
           self.ctor_owner[v.name] = { type = node.name, fields = v.fields, fieldset = fieldset,
                                       field_types = field_types }
@@ -774,15 +835,16 @@ function Checker:check_binding(node, env)
   self:bind_annotation(node.ret_type)
   self:bind_annotation(node.value_type)
   if node.params then
-    self:declare(env, node.name, self:decl_type(node), self:let_decl(node))   -- declare first (recursion)
+    local ft = self:decl_type(node, env)
+    self:declare(env, node.name, ft, self:let_decl(node))   -- declare first (recursion)
     local s = scope(env)
+    s.tvars = self:sig_vars(node, env)
     for i = 1, #node.params do
       local tok = node.param_toks and node.param_toks[i]
-      self:declare(s, node.params[i], to_type(node.param_types and node.param_types[i], self.types),
-        tok and self:decl(node.params[i], "parameter", tok, node))
+      self:declare(s, node.params[i], ft.params[i], tok and self:decl(node.params[i], "parameter", tok, node))
     end
     local mark = #self.diags
-    local rt = node.ret_type and to_type(node.ret_type, self.types)
+    local rt = node.ret_type and ft.ret
     local bodyt = rt and self:check_against(node.value, s, { type = rt }) or self:synth(node.value, s)
     if rt then
       if not fits(bodyt, rt) then
@@ -795,7 +857,7 @@ function Checker:check_binding(node, env)
       end
     end
   else
-    local dt = node.value_type and to_type(node.value_type, self.types)
+    local dt = node.value_type and self:annot(node.value_type, env)
     local vt = dt and self:check_against(node.value, env, { type = dt }) or self:synth(node.value, env)
     if dt then
       if not fits(vt, dt) then
@@ -819,7 +881,7 @@ function M.check(program)
         -- destructuring let: declare each bound name as `any`; pass 2 gives them types
         c:declare_pattern(node.pattern, genv)
       else
-        c:declare(genv, node.name, c:decl_type(node), c:let_decl(node))
+        c:declare(genv, node.name, c:decl_type(node, genv), c:let_decl(node))
       end
     end
   end
