@@ -127,6 +127,58 @@ local function fits(actual, expected)
   return same(actual, expected)
 end
 
+-- Matches a callee's parameter type against an argument's type, setting subst[v] for each
+-- unset variable v in owned (a set) from the matching part of actual. An `any` part sets
+-- nothing; `'a?` takes T from T? or T, and nothing from nil; a plain `'a` takes T? whole.
+local function match_type(pattern, actual, subst, owned)
+  if actual.kind == "any" then return end
+  local k = pattern.kind
+  if k == "var" then
+    if owned[pattern] and not subst[pattern] then subst[pattern] = actual end
+  elseif k == "nullable" then
+    if actual.kind == "nil" then return end
+    match_type(pattern.base, actual.kind == "nullable" and actual.base or actual, subst, owned)
+  elseif k == "list" and actual.kind == "list" then
+    match_type(pattern.elem, actual.elem, subst, owned)
+  elseif k == "record" and actual.kind == "record" then
+    for name, t in pairs(pattern.fields) do
+      if actual.fields[name] then match_type(t, actual.fields[name], subst, owned) end
+    end
+  elseif k == "fun" and actual.kind == "fun" and #pattern.params == #actual.params then
+    for i = 1, #pattern.params do match_type(pattern.params[i], actual.params[i], subst, owned) end
+    match_type(pattern.ret, actual.ret, subst, owned)
+  end
+end
+
+-- t with each variable in owned replaced by its subst entry, or any when it is unset.
+local function fill(t, subst, owned)
+  local k = t.kind
+  if k == "var" then
+    if not owned[t] then return t end
+    return subst[t] or ANY
+  end
+  if k == "nullable" then return nullable(fill(t.base, subst, owned)) end
+  if k == "list" then return list_of(fill(t.elem, subst, owned)) end
+  if k == "record" then
+    local fields = {}
+    for name, ft in pairs(t.fields) do fields[name] = fill(ft, subst, owned) end
+    return record_of(t.order, fields)
+  end
+  if k == "fun" then
+    local params = {}
+    for i, p in ipairs(t.params) do params[i] = fill(p, subst, owned) end
+    return { kind = "fun", params = params, ret = fill(t.ret, subst, owned) }
+  end
+  return t
+end
+
+-- The set of a generic function type's own variables.
+local function owned_vars(ft)
+  local owned = {}
+  for _, v in ipairs(ft.vars or {}) do owned[v] = true end
+  return owned
+end
+
 -- The type of a value that is either an `a` or a `b`, such as two `if` branches: the same
 -- type gives that type, and a T with nil (or with T?) gives T?. Anything else gives any.
 local function join(a, b)
@@ -516,7 +568,10 @@ function Checker:synth_node(node, env)
   if k == "ident" then
     local d = lookup_decl(env, node.name)
     if d then self.binding_of[node] = d end
-    return lookup(env, node.name) or ANY
+    local t = lookup(env, node.name) or ANY
+    -- a generic function used as a value: its variables become any
+    if t.vars then return fill(t, {}, owned_vars(t)) end
+    return t
   end
   if k == "lua_raw" or k == "hole" then return ANY end
   if k == "field" or k == "index" then
@@ -806,8 +861,23 @@ function Checker:check_field(value, ft, what, tag, env)
   end
 end
 
+-- The type of a call's callee: for a name, its type as declared, a generic function's
+-- variables included; anything else is synthesized.
+function Checker:callee_type(fnnode, env)
+  if fnnode.kind ~= "ident" then return self:synth(fnnode, env) end
+  local d = lookup_decl(env, fnnode.name)
+  if d then self.binding_of[fnnode] = d end
+  local t = lookup(env, fnnode.name) or ANY
+  self.type_of[fnnode] = t
+  return t
+end
+
+-- A call to a generic function works out its variables argument by argument: each
+-- argument is checked against its parameter type with the variables set so far filled
+-- in (unset ones as any), then matched against it to set more.
 function Checker:synth_call(fnnode, args, callnode, env)
-  local ft = self:synth(fnnode, env)
+  local ft = self:callee_type(fnnode, env)
+  local owned, subst = owned_vars(ft), {}
   local has_hole = false
   for _, a in ipairs(args) do if a.kind == "hole" then has_hole = true end end
   -- a call that is argument-checked checks each argument against its parameter
@@ -815,20 +885,20 @@ function Checker:synth_call(fnnode, args, callnode, env)
   local argtypes = {}
   for i, a in ipairs(args) do
     if a.kind == "hole" then argtypes[i] = ANY
-    elseif checked then argtypes[i] = self:check_against(a, env, { type = ft.params[i], arg = i })
+    elseif checked then
+      local want = fill(ft.params[i], subst, owned)
+      argtypes[i] = self:check_against(a, env, { type = want, arg = i })
+      if fits(argtypes[i], want) then match_type(ft.params[i], argtypes[i], subst, owned)
+      else
+        self:err("argument " .. i .. " expects " .. tyname(want) .. ", got " .. tyname(argtypes[i]), a)
+      end
     else argtypes[i] = self:synth(a, env) end
   end
-  if ft.kind ~= "fun" or has_hole then return ft.kind == "fun" and ft.ret or ANY end
-  if #argtypes ~= #ft.params then
+  if ft.kind ~= "fun" then return ANY end
+  if not checked and not has_hole then
     self:err("call expects " .. #ft.params .. " argument(s), got " .. #argtypes, callnode)
-    return ft.ret
   end
-  for i = 1, #argtypes do
-    if not fits(argtypes[i], ft.params[i]) then
-      self:err("argument " .. i .. " expects " .. tyname(ft.params[i]) .. ", got " .. tyname(argtypes[i]), args[i])
-    end
-  end
-  return ft.ret
+  return fill(ft.ret, subst, owned)
 end
 
 -- check a `let` binding and add it to the scope
