@@ -14,6 +14,8 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - Sum-type fields can have types: `Circle { radius: number }`, `Node(l: Tree, r: Tree)`. Building a value checks each typed field, such as `field 'radius' of 'Circle' expects number, got string`, and a constructor pattern binds its fields with their types. A field without a type is `any`.
 - A constructor pattern binds its fields' types even when the matched value has no annotation: `match s with | Circle { radius } -> radius .. "x"` used to pass `omelette check` and is now an error.
 - A sum type's name is a type in annotations, such as `let area (s: Shape)`. A value annotated with a sum type's name used to accept anything and is now checked. A constructor's value now has its sum type, so passing `Circle { radius = 1 }` where a `number` is declared is an error.
+- Type variables: a function's annotations can name `'a`, `'b` and so on, such as `let map (xs: ['a]) (f: ('a) -> 'b): ['b]`. Each call works out the variables from its arguments, so `map([1, 2], fn x -> x + 1)` is a `[number]`. Inside the function, a type variable is a type of its own: `x + 1` on an `x: 'a` is an error. A type variable outside a function's signature is reported.
+- A lambda checked against a function type with the same number of parameters takes its parameter types from it: as a call argument, an annotated value, an annotated return value or a constructor field. Errors in such a lambda's body, such as `x .. "!"` on a `number` parameter, used to pass `omelette check` and are now reported.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.
