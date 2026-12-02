@@ -46,6 +46,27 @@ end)
 
 local NOT_DECLARED = "type variable 'a is not declared by an enclosing function's signature"
 
+h.describe("lambda parameter types", function()
+  local F = "let f (g: (number) -> string) = 0\n"
+  local CONCAT = "'..' expects string, got number"
+  h.it("takes parameter types from a call's parameter type", function()
+    one(F .. 'let a = f(fn x -> x .. "!")', CONCAT)
+  end)
+  h.it("takes parameter types from an annotated let", function()
+    one('let h: (number) -> string = fn x -> x .. "!"', CONCAT)
+  end)
+  h.it("takes parameter types from a declared return type, through branches", function()
+    one("let k (c: boolean): (string) -> number = if c then fn s -> s + 1 else fn s -> 0",
+      "arithmetic '+' expects number, got string")
+  end)
+  h.it("takes parameter types from a constructor field", function()
+    one('type B = B(run: (number) -> string)\nlet b = B((fn x -> x .. ""))', CONCAT)
+  end)
+  h.it("checks a lambda with a different parameter count as before", function()
+    one(F .. "let a = f(fn x y -> x)", "argument 1 expects (number) -> string, got (any, any) -> any")
+  end)
+end)
+
 h.describe("generic functions: inside the body", function()
   h.it("treats a type variable as an unknown type", function()
     one("let f (x: 'a) = x + 1", "arithmetic '+' expects number, got 'a")
