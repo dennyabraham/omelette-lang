@@ -710,14 +710,16 @@ function Checker:synth_node(node, env)
   return ANY
 end
 
--- The scope a lambda's body runs in, and its parameter types (all `any`).
-function Checker:lambda_scope(node, env)
+-- The scope a lambda's body runs in, and its parameter types: param_types[i], or `any`
+-- when param_types is nil.
+function Checker:lambda_scope(node, env, param_types)
   local s = scope(env)
   local params = {}
   for i, p in ipairs(node.params) do
     local tok = node.param_toks and node.param_toks[i]
-    self:declare(s, p, ANY, tok and self:decl(p, "parameter", tok, node))
-    params[#params + 1] = ANY
+    local t = param_types and param_types[i] or ANY
+    self:declare(s, p, t, tok and self:decl(p, "parameter", tok, node))
+    params[#params + 1] = t
   end
   return s, params
 end
@@ -772,10 +774,15 @@ function Checker:check_against(node, env, want, branch)
     local s = scope(env)
     for _, st in ipairs(node.stmts) do self:check_binding(st, s) end
     t = self:check_against(node.result, s, want, branch)
-  elseif k == "lambda" and branch and want.type.kind == "fun" and #node.params == #want.type.params then
-    local s, params = self:lambda_scope(node, env)
-    local ret = want.type.ret
-    local rt = self:check_against(node.body, s, { type = ret, whole = want.type, arg = want.arg }, branch)
+  elseif k == "lambda" and want.type.kind == "fun" and #node.params == #want.type.params then
+    -- the lambda's parameters take the expected function type's parameter types
+    local s, params = self:lambda_scope(node, env, want.type.params)
+    local rt
+    if branch then
+      rt = self:check_against(node.body, s, { type = want.type.ret, whole = want.type, arg = want.arg }, branch)
+    else
+      rt = self:synth(node.body, s)
+    end
     t = { kind = "fun", params = params, ret = rt }
   else
     t = self:synth(node, env)
