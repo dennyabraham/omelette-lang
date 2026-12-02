@@ -319,6 +319,32 @@ print(p.y)
 { x: number } has no field 'y'
 ```
 
+A name with a leading quote, such as `'a`, is a type variable. A function whose
+signature names one works on any type, and each call works out what the variable
+stands for from the arguments:
+
+```egg
+let map (xs: ['a]) (f: ('a) -> 'b): ['b] = [ f(x) | x <- xs ]
+let lengths = map(["a", "bb"], fn s -> #s)
+print(lengths[2])
+```
+```output
+2
+```
+
+Here `lengths` is a `[number]`. Inside the function, `'a` is a type it doesn't know, so
+it can't be used as a number:
+
+```egg
+let first_plus_one (xs: ['a]) = xs[1] + 1
+```
+```error
+arithmetic '+' expects number, got 'a
+```
+
+A lambda passed where a function type is expected takes its parameter types from that
+type: in `map([1, 2], fn x -> x .. "!")`, `x` is a `number`, and the `..` is an error.
+
 A sum type's name is a type: `let area (s: Shape)` accepts a value built with one of
 `Shape`'s constructors, and rejects a number or a value of another sum type.
 
