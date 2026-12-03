@@ -254,7 +254,9 @@ local function new_checker()
   return setmetatable({ diags = {}, binding_of = {}, type_of = {}, decl_at = {}, sig_memo = {} }, Checker)
 end
 function Checker:err(msg, node)
-  self.diags[#self.diags + 1] = errors.new(msg, node.line or 1, node.col or 1, nil, node.end_line, node.end_col)
+  -- type nodes carry only start_line/start_col
+  self.diags[#self.diags + 1] = errors.new(msg, node.line or node.start_line or 1,
+    node.col or node.start_col or 1, nil, node.end_line, node.end_col)
 end
 
 -- The declaration record for a name declared by `at` (a token, or a pattern `var` node),
