@@ -419,7 +419,15 @@ function Parser:parse_type()
   local name
   if self:at("keyword", "nil") then self:next(); name = "nil"
   else name = self:expect("ident").value end
-  return self:finish({ kind = "type_name", name = name, nullable = self:accept_nullable() }, t)
+  -- type arguments: `Option(number)`
+  local args
+  if self:at("punct", "(") then
+    self:next()
+    args = {}
+    repeat args[#args + 1] = self:parse_type() until not self:accept_comma()
+    self:expect("punct", ")")
+  end
+  return self:finish({ kind = "type_name", name = name, args = args, nullable = self:accept_nullable() }, t)
 end
 
 -- a let pattern must always match; literal and constructor patterns are refutable.
@@ -498,6 +506,21 @@ function Parser:parse_type_decl()
   self:expect("keyword", "type")
   local name_tok = self:expect("ident")
   local name = name_tok.value
+  -- optional type variables: `type Option('a) = …`
+  local params, param_toks
+  if self:at("punct", "(") then
+    self:next()
+    if self:at("punct", ")") then self:fail("a type's variable list needs at least one variable") end
+    params, param_toks = {}, {}
+    local seen = {}
+    repeat
+      local tok = self:expect("tyvar")
+      if seen[tok.value] then self:fail("type variable '" .. tok.value .. " listed twice") end
+      seen[tok.value] = true
+      params[#params + 1], param_toks[#param_toks + 1] = tok.value, tok
+    until not self:accept_comma()
+    self:expect("punct", ")")
+  end
   self:expect("op", "=")
   local variants = {}
   if self:at("punct", "|") then self:next() end  -- optional leading |
@@ -537,6 +560,7 @@ function Parser:parse_type_decl()
     end
   until not (self:at("punct", "|") and self:next())
   return self:finish({ kind = "type_decl", name = name, name_tok = name_tok, is_pub = is_pub, variants = variants,
+           params = params, param_toks = param_toks,
            line = startt.line, col = startt.col }, startt)
 end
 
