@@ -17,10 +17,11 @@ local function nullable(t)
   return { kind = "nullable", base = t }
 end
 
--- A sum type, by the name of its `type` declaration.
-local function sum_of(name) return { kind = "sum", name = name } end
+-- A sum type, by the name of its `type` declaration; args lists a generic type's
+-- arguments, and is nil for a type without variables.
+local function sum_of(name, args) return { kind = "sum", name = name, args = args } end
 
--- sums holds the names of the sum types declared in the file
+-- sums holds the sum types declared in the file, by name
 local function name_type(n, sums)
   if n == "number" then return NUMBER end
   if n == "string" then return STRING end
@@ -50,7 +51,17 @@ local function to_type(node, sums, tvars)
   local k = node.kind
   if k == "type_name" or k == "type_var" or k == "list_type" or k == "record_type" then
     local t
-    if k == "type_name" then t = name_type(node.name, sums)
+    if k == "type_name" then
+      t = name_type(node.name, sums)
+      local params = t.kind == "sum" and sums[node.name].params
+      if params then
+        -- a generic type's arguments; with the wrong number, every one is any
+        local args, given = {}, node.args or {}
+        for i = 1, #params do
+          args[i] = #given == #params and to_type(given[i], sums, tvars) or ANY
+        end
+        t = sum_of(node.name, args)
+      end
     elseif k == "type_var" then t = tvars and tvars(node.name) or ANY
     elseif k == "list_type" then t = list_of(to_type(node.elem, sums, tvars))
     else
@@ -73,6 +84,7 @@ local function each_type_var(node, f)
   if not node then return end
   local k = node.kind
   if k == "type_var" then f(node)
+  elseif k == "type_name" then for _, a in ipairs(node.args or {}) do each_type_var(a, f) end
   elseif k == "list_type" then each_type_var(node.elem, f)
   elseif k == "record_type" then for _, fl in ipairs(node.fields) do each_type_var(fl.type, f) end
   elseif k == "fun_type" then
@@ -81,13 +93,23 @@ local function each_type_var(node, f)
   end
 end
 
+-- Whether test holds for each pair of arguments of two sum types of the same name. A sum
+-- without an args list (from code that doesn't know them) matches any arguments.
+local function each_arg(a, b, test)
+  if not a.args or not b.args then return true end
+  for i = 1, #a.args do
+    if not test(a.args[i], b.args[i]) then return false end
+  end
+  return true
+end
+
 -- Whether two types match exactly, apart from `any`, which matches anything. Used for
 -- the parts of a function type.
 local function same(a, b)
   if a.kind == "any" or b.kind == "any" then return true end
   if a.kind ~= b.kind then return false end
   if a.kind == "nullable" then return same(a.base, b.base) end
-  if a.kind == "sum" then return a.name == b.name end
+  if a.kind == "sum" then return a.name == b.name and each_arg(a, b, same) end
   if a.kind == "var" then return a == b end
   if a.kind == "list" then return same(a.elem, b.elem) end
   if a.kind == "record" then
@@ -123,6 +145,9 @@ local function fits(actual, expected)
       if not actual.fields[name] or not fits(actual.fields[name], t) then return false end
     end
     return true
+  end
+  if actual.kind == "sum" and expected.kind == "sum" then
+    return actual.name == expected.name and each_arg(actual, expected, fits)
   end
   return same(actual, expected)
 end
@@ -183,6 +208,15 @@ end
 -- type gives that type, and a T with nil (or with T?) gives T?. Anything else gives any.
 local function join(a, b)
   if a.kind == "any" or b.kind == "any" then return ANY end
+  -- two values of one generic type: an any argument (such as None's) takes the other's
+  if a.kind == "sum" and b.kind == "sum" and a.name == b.name and a.args and b.args then
+    local args = {}
+    for i = 1, #a.args do
+      local x, y = a.args[i], b.args[i]
+      args[i] = x.kind == "any" and y or y.kind == "any" and x or join(x, y)
+    end
+    return sum_of(a.name, args)
+  end
   if same(a, b) then return a end
   if a.kind == "nil" then return nullable(b) end
   if b.kind == "nil" then return nullable(a) end
@@ -210,7 +244,12 @@ function M.format_type(t)
     for i, name in ipairs(t.order) do fields[i] = name .. ": " .. M.format_type(t.fields[name]) end
     return "{ " .. table.concat(fields, ", ") .. " }"
   end
-  if t.kind == "sum" then return t.name end
+  if t.kind == "sum" then
+    if not t.args then return t.name end
+    local args = {}
+    for i, a in ipairs(t.args) do args[i] = M.format_type(a) end
+    return t.name .. "(" .. table.concat(args, ", ") .. ")"
+  end
   if t.kind == "var" then return "'" .. t.name end
   if t.kind ~= "fun" then return t.kind end
   local params = {}
@@ -364,8 +403,17 @@ end
 -- binds the user-declared type names in an annotation
 function Checker:bind_annotation(t)
   if not t then return end
-  if t.kind == "type_name" and self.type_decls[t.name] then
-    self.binding_of[t] = self.type_decls[t.name]
+  if t.kind == "type_name" then
+    local entry = self.types[t.name]
+    if entry then
+      self.binding_of[t] = self.type_decls[t.name]
+      local want, got = entry.params and #entry.params or 0, t.args and #t.args or 0
+      if want ~= got then
+        self:err("'" .. t.name .. "' takes " .. want .. " type argument" .. (want == 1 and "" or "s")
+          .. ", got " .. got, t)
+      end
+    end
+    for _, a in ipairs(t.args or {}) do self:bind_annotation(a) end
   elseif t.kind == "fun_type" then
     for _, p in ipairs(t.params) do self:bind_annotation(p) end
     self:bind_annotation(t.ret)
@@ -398,9 +446,10 @@ function Checker:sig_vars(node, env)
   return map, own
 end
 
--- to_type for a user annotation, reporting each type variable that isn't in force
-function Checker:annot(node, env)
-  local tvars = tvars_in(env)
+-- to_type for a user annotation, reporting each type variable that isn't in force: those
+-- of env's scopes, or those tvars gives when it is passed
+function Checker:annot(node, env, tvars)
+  tvars = tvars or tvars_in(env)
   each_type_var(node, function(tv)
     if not tvars(tv.name) then
       self:err("type variable '" .. tv.name .. " is not declared by an enclosing function's signature", tv)
@@ -436,13 +485,21 @@ function Checker:build_registry(program)
   self.type_decls = {}
   for _, node in ipairs(program.stmts) do
     if node.kind == "type_decl" then
-      self.types[node.name] = { ctors = {}, fields = {} }
+      -- a generic type's own variables, one per name in its header
+      local params, by_name
+      if node.params then
+        params, by_name = {}, {}
+        for i, n in ipairs(node.params) do params[i] = var_of(n); by_name[n] = params[i] end
+      end
+      self.types[node.name] = { ctors = {}, fields = {}, params = params, param_of = by_name }
       self.type_decls[node.name] = self:decl(node.name, "type", node.name_tok, node)
     end
   end
   for _, node in ipairs(program.stmts) do
     if node.kind == "type_decl" then
       local entry = self.types[node.name]
+      local param_of = entry.param_of or {}
+      local function tvars(n) return param_of[n] end
       for _, v in ipairs(node.variants) do
         if self.ctor_owner[v.name] then
           local prev = self.ctor_owner[v.name].type
@@ -459,7 +516,7 @@ function Checker:build_registry(program)
           for i = 1, v.arity do
             local tn = v.arg_types and v.arg_types[i]
             self:bind_annotation(tn)
-            arg_types[i] = self:annot(tn, nil)
+            arg_types[i] = self:annot(tn, nil, tvars)
           end
           self.ctor_owner[v.name] = { type = node.name, positional = true, arity = v.arity,
                                       arg_types = arg_types }
@@ -470,7 +527,7 @@ function Checker:build_registry(program)
             local tn = v.field_types and v.field_types[i]
             self:bind_annotation(tn)
             fieldset[f] = true
-            field_types[f] = self:annot(tn, nil)
+            field_types[f] = self:annot(tn, nil, tvars)
           end
           self.ctor_owner[v.name] = { type = node.name, fields = v.fields, fieldset = fieldset,
                                       field_types = field_types }
