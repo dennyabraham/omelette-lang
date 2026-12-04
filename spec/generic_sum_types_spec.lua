@@ -50,3 +50,44 @@ h.describe("generic sum types: syntax", function()
     h.eq(d[2].value_type.args, nil)
   end)
 end)
+
+local OPT = "type Option('a) = Some(value: 'a) | None\n"
+local NOT_DECLARED = " is not declared by an enclosing function's signature"
+
+h.describe("generic sum types: annotations", function()
+  h.it("prints a sum type with its arguments", function()
+    one(OPT .. "let o: Option(number) = nil", "'o' is declared Option(number) but assigned nil")
+  end)
+  h.it("reports a wrong number of type arguments", function()
+    one(OPT .. "let o: Option = None", "'Option' takes 1 type argument, got 0")
+    one("type Shape = Dot\nlet s: Shape(number) = Dot", "'Shape' takes 0 type arguments, got 1")
+    one("type Pair('a, 'b) = Pair(x: 'a, y: 'b)\nlet f (p: Pair(number)) = p",
+      "'Pair' takes 2 type arguments, got 1")
+    one(OPT .. "let f (o: Option) = o", "'Option' takes 1 type argument, got 0")
+  end)
+  h.it("reads an unknown name with arguments as any", function()
+    clean("let f (x: Foo(number)) = x + 1")
+    one("let v: Foo('z) = 1", "type variable 'z" .. NOT_DECLARED)
+  end)
+  h.it("lets a type's fields use only its own variables", function()
+    local d = tc.check(assert(parser.parse("type T('a) = A(x: 'b)")))
+    h.eq(#d, 1)
+    h.eq(d[1].message, "type variable 'b" .. NOT_DECLARED)
+    h.eq({ d[1].line, d[1].col }, { 1, 19 })
+    clean("type T('a) = A(x: 'a) | B")
+    clean("type U('a) = U")
+  end)
+  h.it("fits by argument", function()
+    local f = OPT .. "let f (o: Option(number?)) = o\n"
+    clean(f .. "let g (o: Option(number)) = f(o)")
+    one(f .. "let g (o: Option(string)) = f(o)",
+      "argument 1 expects Option(number?), got Option(string)")
+    one(OPT .. "type Box('a) = Box(v: 'a)\nlet f (o: Option(number)) = o\nlet g (b: Box(number)) = f(b)",
+      "argument 1 expects Option(number), got Box(number)")
+  end)
+  h.it("joins an any argument with the other side's", function()
+    local pre = OPT .. "let c = true\nlet a: Option(number) = None\nlet b: Option(any) = None"
+    h.eq(type_of(pre, "if c then a else b"), "Option(number)")
+    h.eq(type_of(pre, "if c then b else a"), "Option(number)")
+  end)
+end)
