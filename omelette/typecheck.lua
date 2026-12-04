@@ -169,6 +169,8 @@ local function match_type(pattern, actual, subst, owned)
     for name, t in pairs(pattern.fields) do
       if actual.fields[name] then match_type(t, actual.fields[name], subst, owned) end
     end
+  elseif k == "sum" and actual.kind == "sum" and pattern.name == actual.name and pattern.args and actual.args then
+    for i = 1, #pattern.args do match_type(pattern.args[i], actual.args[i], subst, owned) end
   elseif k == "fun" and actual.kind == "fun" and #pattern.params == #actual.params then
     for i = 1, #pattern.params do match_type(pattern.params[i], actual.params[i], subst, owned) end
     match_type(pattern.ret, actual.ret, subst, owned)
@@ -184,6 +186,11 @@ local function fill(t, subst, owned)
   end
   if k == "nullable" then return nullable(fill(t.base, subst, owned)) end
   if k == "list" then return list_of(fill(t.elem, subst, owned)) end
+  if k == "sum" and t.args then
+    local args = {}
+    for i, a in ipairs(t.args) do args[i] = fill(a, subst, owned) end
+    return sum_of(t.name, args)
+  end
   if k == "record" then
     local fields = {}
     for name, ft in pairs(t.fields) do fields[name] = fill(ft, subst, owned) end
@@ -742,58 +749,7 @@ function Checker:synth_node(node, env)
     end
     return bt.kind == "record" and record_of(order, fields) or ANY
   end
-  if k == "construct" then
-    local bound = self.ctor_owner and self.ctor_owner[node.tag]
-    if bound then self.binding_of[node] = bound.decl end
-    local owner = bound
-    if node.positional then
-      local typed = owner and owner.positional and #node.args == owner.arity
-      for i, a in ipairs(node.args) do
-        if typed then
-          self:check_field(a, owner.arg_types[i], "argument " .. i, node.tag, env)
-        else
-          self:synth(a, env)
-        end
-      end
-      if owner then
-        if not owner.positional then
-          self:err("constructor '" .. node.tag .. "' takes named fields, not positional arguments", node)
-        elseif #node.args ~= owner.arity then
-          self:err("constructor '" .. node.tag .. "' expects " .. owner.arity
-            .. " argument" .. (owner.arity == 1 and "" or "s") .. ", got " .. #node.args, node)
-        end
-      end
-      return owner and sum_of(owner.type) or ANY
-    end
-    for _, f in ipairs(node.fields) do
-      local ft = owner and owner.field_types and owner.field_types[f.key]
-      if ft then
-        self:check_field(f.value, ft, "field '" .. f.key .. "'", node.tag, env)
-      else
-        self:synth(f.value, env)
-      end
-    end
-    if owner then
-      if owner.positional then
-        self:err("constructor '" .. node.tag .. "' takes positional arguments, not named fields", node)
-      else
-        local provided = {}
-        for _, f in ipairs(node.fields) do
-          provided[f.key] = true
-          if not owner.fieldset[f.key] then
-            self:err("unknown field '" .. f.key .. "' for constructor '" .. node.tag
-              .. "' (fields: " .. table.concat(owner.fields, ", ") .. ")", node)
-          end
-        end
-        for _, fname in ipairs(owner.fields) do
-          if not provided[fname] then
-            self:err("missing field '" .. fname .. "' for constructor '" .. node.tag .. "'", node)
-          end
-        end
-      end
-    end
-    return owner and sum_of(owner.type) or ANY
-  end
+  if k == "construct" then return self:construct(node, env) end
   if k == "comprehension" or k == "dict_comprehension" then
     -- a generator over a list binds its element type; key/value generators and dict
     -- comprehensions stay `any`
@@ -899,7 +855,12 @@ function Checker:check_against(node, env, want, branch)
     end
     t = { kind = "fun", params = params, ret = rt }
   else
-    t = self:synth(node, env)
+    if k == "construct" then
+      t = self:construct(node, env, want.type)
+      self.type_of[node] = t
+    else
+      t = self:synth(node, env)
+    end
     if branch and not fits(t, want.type) then
       local expected = want.arg and ("argument " .. want.arg .. " expects ") or "declared "
       local verb = want.whole and " returns " or " is "
@@ -913,11 +874,76 @@ end
 
 -- Checks a constructor's field value against the field's type, the way a call argument
 -- is checked. what names the field (`field 'radius'` or `argument 1`).
+-- Returns the value's type and whether it fits.
 function Checker:check_field(value, ft, what, tag, env)
   local t = self:check_against(value, env, { type = ft })
   if not fits(t, ft) then
     self:err(what .. " of '" .. tag .. "' expects " .. tyname(ft) .. ", got " .. tyname(t), value)
+    return t, false
   end
+  return t, true
+end
+
+-- The type of a constructor's value. For a generic type, the variables are worked out as
+-- a call's are: from want (an expected type) first, then from each field value in order.
+function Checker:construct(node, env, want)
+  local owner = self.ctor_owner and self.ctor_owner[node.tag]
+  if owner then self.binding_of[node] = owner.decl end
+  local params = owner and self.types[owner.type].params
+  local owned, subst = {}, {}
+  for _, v in ipairs(params or {}) do owned[v] = true end
+  if params and want and want.kind == "sum" and want.name == owner.type and want.args then
+    for i, v in ipairs(params) do
+      if want.args[i].kind ~= "any" then subst[v] = want.args[i] end
+    end
+  end
+  local function field(value, ft, what)
+    local t, ok = self:check_field(value, fill(ft, subst, owned), what, node.tag, env)
+    if ok then match_type(ft, t, subst, owned) end
+  end
+  if node.positional then
+    local typed = owner and owner.positional and #node.args == owner.arity
+    for i, a in ipairs(node.args) do
+      if typed then field(a, owner.arg_types[i], "argument " .. i) else self:synth(a, env) end
+    end
+    if owner then
+      if not owner.positional then
+        self:err("constructor '" .. node.tag .. "' takes named fields, not positional arguments", node)
+      elseif #node.args ~= owner.arity then
+        self:err("constructor '" .. node.tag .. "' expects " .. owner.arity
+          .. " argument" .. (owner.arity == 1 and "" or "s") .. ", got " .. #node.args, node)
+      end
+    end
+  else
+    for _, f in ipairs(node.fields) do
+      local ft = owner and owner.field_types and owner.field_types[f.key]
+      if ft then field(f.value, ft, "field '" .. f.key .. "'") else self:synth(f.value, env) end
+    end
+    if owner then
+      if owner.positional then
+        self:err("constructor '" .. node.tag .. "' takes positional arguments, not named fields", node)
+      else
+        local provided = {}
+        for _, f in ipairs(node.fields) do
+          provided[f.key] = true
+          if not owner.fieldset[f.key] then
+            self:err("unknown field '" .. f.key .. "' for constructor '" .. node.tag
+              .. "' (fields: " .. table.concat(owner.fields, ", ") .. ")", node)
+          end
+        end
+        for _, fname in ipairs(owner.fields) do
+          if not provided[fname] then
+            self:err("missing field '" .. fname .. "' for constructor '" .. node.tag .. "'", node)
+          end
+        end
+      end
+    end
+  end
+  if not owner then return ANY end
+  if not params then return sum_of(owner.type) end
+  local args = {}
+  for i, v in ipairs(params) do args[i] = subst[v] or ANY end
+  return sum_of(owner.type, args)
 end
 
 -- The type of a call's callee: for a name, its type as declared, a generic function's
