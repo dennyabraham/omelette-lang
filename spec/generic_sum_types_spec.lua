@@ -128,7 +128,33 @@ h.describe("generic sum types: building values", function()
     clean(wrap)
     h.eq(type_of(wrap, "wrap(1)"), "Option(number)")
   end)
-  h.it("leaves a type without variables as it was", function()
+  h.it("leaves a constructor without variables as it was", function()
     one('type Shape = Circle(r: number)\nlet c = Circle("x")', "argument 1 of 'Circle' expects number, got string")
+  end)
+end)
+
+local PLUS = "arithmetic '+' expects number, got string"
+
+h.describe("generic sum types: patterns", function()
+  h.it("binds a field with the subject's argument", function()
+    local f = "let f (o: Option(%s)) = match o with | Some(value) -> value + 1 | None -> 0"
+    one(OPT .. f:format("string"), PLUS)
+    clean(OPT .. f:format("number"))
+  end)
+  h.it("binds a record-style field with the subject's argument", function()
+    one("type Option('a) = Some { value: 'a } | None\n"
+      .. "let f (o: Option(string)) = match o with | Some { value } -> value + 1 | None -> 0", PLUS)
+  end)
+  h.it("binds any on a subject of unknown type", function()
+    clean(OPT .. "let f o = match o with | Some(value) -> value + 1 | None -> 0")
+  end)
+  h.it("binds through a nullable subject", function()
+    one(OPT .. "let f (o: Option(string)?) = match o with | nil -> 0 | Some(value) -> value + 1 | None -> 0",
+      PLUS)
+  end)
+  h.it("checks a generic function that matches on a generic type", function()
+    local u = OPT .. "let unwrap (o: Option('a)) (d: 'a): 'a = match o with | Some(value) -> value | None -> d"
+    clean(u)
+    h.eq(type_of(u, "unwrap(Some(1), 0)"), "number")
   end)
 end)
