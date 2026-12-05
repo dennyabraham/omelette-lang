@@ -351,20 +351,29 @@ function Checker:declare_pattern(pat, env, ty, at)
     end
   elseif k == "ctor_pat" then
     -- an arm that matches holds this constructor, so its fields have their declared types,
-    -- on a subject of its sum type or of type any
+    -- on a subject of its sum type or of type any. A generic type's variables are filled
+    -- from the subject's arguments, and are any when it has none.
     local owner = self.ctor_owner[pat.tag]
     local typed = owner and (ty.kind == "any" or (ty.kind == "sum" and ty.name == owner.type))
     if owner and not typed and ty.kind ~= "nullable" then
       self:err("constructor pattern '" .. pat.tag .. "' expects " .. owner.type .. ", got " .. tyname(ty), at)
     end
+    local owned, subst = {}, {}
+    if typed then
+      for i, v in ipairs(self.types[owner.type].params or {}) do
+        owned[v] = true
+        subst[v] = ty.args and ty.args[i] or nil
+      end
+    end
+    local function field_type(ft) return ft and fill(ft, subst, owned) or ANY end
     if pat.positional then
       local by_position = typed and owner.positional and #pat.args == owner.arity
       for i, p in ipairs(pat.args) do
-        self:declare_pattern(p, env, by_position and owner.arg_types[i] or ANY, at)
+        self:declare_pattern(p, env, by_position and field_type(owner.arg_types[i]) or ANY, at)
       end
     else
       local by_name = typed and owner.field_types or {}
-      for _, f in ipairs(pat.fields) do self:declare_pattern(f.pat, env, by_name[f.key] or ANY, at) end
+      for _, f in ipairs(pat.fields) do self:declare_pattern(f.pat, env, field_type(by_name[f.key]), at) end
     end
   else
     local vars = {}; collect_pattern_vars(pat, vars)
