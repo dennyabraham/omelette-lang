@@ -345,6 +345,31 @@ arithmetic '+' expects number, got 'a
 A lambda passed where a function type is expected takes its parameter types from that
 type: in `map([1, 2], fn x -> x .. "!")`, `x` is a `number`, and the `..` is an error.
 
+A sum type can name type variables too, after its name. An annotation gives them, as in
+`Option(number)`; a generic type's name always needs its arguments. Building a value
+works the variables out from its fields, so `Some(1)` is an `Option(number)`, and a
+`match` binds the fields with those types:
+
+```egg
+type Option('a) = Some(value: 'a) | None
+let unwrap (o: Option('a)) (d: 'a): 'a =
+  match o with
+  | Some(value) -> value
+  | None        -> d
+print(unwrap(Some(5), 0) + unwrap(None, 1))
+```
+```output
+6
+```
+
+```egg
+type Option('a) = Some(value: 'a) | None
+let o: Option(number) = Some("x")
+```
+```error
+argument 1 of 'Some' expects number, got string
+```
+
 A sum type's name is a type: `let area (s: Shape)` accepts a value built with one of
 `Shape`'s constructors, and rejects a number or a value of another sum type.
 
