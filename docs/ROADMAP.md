@@ -5,7 +5,7 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-12-02 — generic functions shipped._
+_Last updated: 2026-12-04 — generic sum types shipped._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -14,8 +14,8 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 
 ## Soon — types, checker, patterns, distribution
 
-- **Generics / parametric variants** — generic functions (`'a` in signatures) are done.
-  Next: `type Option('a) = Some { value: 'a } | None`, **type
+- **Generics / parametric variants** — generic functions (`'a` in signatures) and generic
+  sum types (`type Option('a) = Some(value: 'a) | None`) are done. Next: **type
   aliases**, and **constructors as first-class function values** (construction is inlined
   today). Since types are erased, this is mostly a *checker + annotation* feature. _Value:
   Medium · Effort: Medium-High · Fit: OK — do it if you want the optional-typing story to grow._
@@ -136,7 +136,9 @@ Condensed; the `CHANGELOG.md` and each cycle's spec carry the detail.
   checked on construction and bound by constructor patterns, and sum-type names as types
   in annotations (2026-12-01). **Generic functions**: type variables `'a` in signatures,
   worked out at each call, and lambdas take parameter types from the expected function
-  type (2026-12-02).
+  type (2026-12-02). **Generic sum types**: `type Option('a) = …`, written `Option(number)`
+  in annotations, with the variables worked out when a value is built and bound by
+  constructor patterns (2026-12-04).
 - **Recursion** — top-level forward references / mutual recursion; `pub let` recursion-by-name.
 - **Standard library** — `std.list` / `std.string` / `std.table` (incl. `merge`); **bundled
   self-contained** into the binary + a LuaRocks command build (2026-08-24).
