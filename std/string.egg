@@ -1,18 +1,18 @@
 -- std/string.egg — string operations (thin wrappers + split/join/replace)
 
-pub let length s = #s
-pub let upper s = string.upper(s)
-pub let lower s = string.lower(s)
+pub let length (s: string): number = #s
+pub let upper (s: string): string = string.upper(s)
+pub let lower (s: string): string = string.lower(s)
 
-pub let trim s =
+pub let trim (s: string): string =
   let r = string.gsub(s, "^%s*(.-)%s*$", "%1")
   r
 
-pub let starts_with s prefix = string.sub(s, 1, #prefix) == prefix
-pub let ends_with s suffix = string.sub(s, #s - #suffix + 1) == suffix
-pub let contains s sub = string.find(s, sub, 1, true) ~= nil
-pub let rep s n = string.rep(s, n)
-pub let join xs sep = table.concat(xs, sep)
+pub let starts_with (s: string) (prefix: string): boolean = string.sub(s, 1, #prefix) == prefix
+pub let ends_with (s: string) (suffix: string): boolean = string.sub(s, #s - #suffix + 1) == suffix
+pub let contains (s: string) (sub: string): boolean = string.find(s, sub, 1, true) ~= nil
+pub let rep (s: string) (n: number): string = string.rep(s, n)
+pub let join (xs: [string]) (sep: string): string = table.concat(xs, sep)
 
 let append_pick xs x i = if i <= #xs then xs[i] else x
 let append xs x = [ append_pick(xs, x, i) | i <- [1 to (#xs + 1)] ]
@@ -21,6 +21,6 @@ let split_go s sep acc start =
   let idx = string.find(s, sep, start, true)
   if idx == nil then append(acc, string.sub(s, start))
   else split_go(s, sep, append(acc, string.sub(s, start, idx - 1)), idx + #sep)
-pub let split s sep = split_go(s, sep, [], 1)
+pub let split (s: string) (sep: string): [string] = split_go(s, sep, [], 1)
 
-pub let replace s old new = join(split(s, old), new)
+pub let replace (s: string) (old: string) (new: string): string = join(split(s, old), new)
