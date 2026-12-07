@@ -659,7 +659,10 @@ function Checker:synth_node(node, env)
       return ANY
     end
     if k == "field" and ot.kind == "record" then
-      if ot.fields[node.name] then return ot.fields[node.name] end
+      local ft = ot.fields[node.name]
+      -- a generic function read without a call: its variables become any
+      if ft and ft.vars and self.callee ~= node then return fill(ft, {}, owned_vars(ft)) end
+      if ft then return ft end
       self:err(tyname(ot) .. " has no field '" .. node.name .. "'", node)
     elseif k == "index" and ot.kind == "list" then
       if not fits(kt, NUMBER) then self:err("index expects number, got " .. tyname(kt), node.key) end
@@ -959,7 +962,14 @@ end
 -- The type of a call's callee: for a name, its type as declared, a generic function's
 -- variables included; anything else is synthesized.
 function Checker:callee_type(fnnode, env)
-  if fnnode.kind ~= "ident" then return self:synth(fnnode, env) end
+  if fnnode.kind ~= "ident" then
+    -- a called field keeps a generic function's variables for the call to work out
+    local outer = self.callee
+    self.callee = fnnode
+    local t = self:synth(fnnode, env)
+    self.callee = outer
+    return t
+  end
   local d = lookup_decl(env, fnnode.name)
   if d then self.binding_of[fnnode] = d end
   local t = lookup(env, fnnode.name) or ANY
@@ -971,6 +981,11 @@ end
 -- argument is checked against its parameter type with the variables set so far filled
 -- in (unset ones as any), then matched against it to set more.
 function Checker:synth_call(fnnode, args, callnode, env)
+  if fnnode.kind == "ident" and fnnode.name == "require" and not lookup(env, "require")
+      and #args == 1 and args[1].kind == "string" then
+    local mt = M.std_type(args[1].value)
+    if mt then return mt end
+  end
   local ft = self:callee_type(fnnode, env)
   local owned, subst = owned_vars(ft), {}
   local has_hole = false
@@ -1086,6 +1101,54 @@ function M.module_type(source, modname)
   local t = record_of(order, fields)
   t.module = modname
   return t
+end
+
+local STD = { ["std.list"] = "list", ["std.string"] = "string", ["std.table"] = "table" }
+
+-- The repo or install root holding omelette/typecheck.lua, where std/*.egg sits beside
+-- omelette/; nil inside the single-file binary.
+local ROOT = (debug.getinfo(1, "S").source or ""):match("^@(.-)omelette[/\\]typecheck%.lua$")
+
+local file_text = {}   -- path -> source, or false when unreadable
+local function read_std(leaf)
+  if not ROOT then return nil end
+  local path = ROOT .. "std/" .. leaf .. ".egg"
+  if file_text[path] == nil then
+    local ok, text = pcall(function()
+      local fh = io.open(path, "r")
+      if not fh then return false end
+      local s = fh:read("*a"); fh:close()
+      return s
+    end)
+    file_text[path] = ok and text or false
+  end
+  return file_text[path] or nil
+end
+
+-- A stdlib module's source: from the binary's embedded table, else from std/<leaf>.egg.
+local function std_source(modname)
+  local srcs = package.loaded["omelette.stdsrc"]
+  if srcs == nil and package.preload["omelette.stdsrc"] then srcs = require("omelette.stdsrc") end
+  if type(srcs) == "table" and srcs[modname] then return srcs[modname] end
+  return read_std(STD[modname])
+end
+
+local std_cache = {}   -- source text -> module type, or false when it failed
+local loading = false
+-- The type of `require(modname)` for a stdlib module; nil for any other name, or when
+-- the module's types can't be loaded.
+function M.std_type(modname)
+  if not STD[modname] or loading then return nil end
+  local src = std_source(modname)
+  if not src then return nil end
+  local key = modname .. "\0" .. src
+  if std_cache[key] == nil then
+    loading = true
+    local ok, t = pcall(M.module_type, src, modname)
+    loading = false
+    std_cache[key] = ok and t or false
+  end
+  return std_cache[key] or nil
 end
 
 return M
