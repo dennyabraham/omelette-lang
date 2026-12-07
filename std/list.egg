@@ -1,34 +1,35 @@
 -- std/list.egg — list / array operations (collection-first, immutable)
 
-pub let length xs = #xs
-pub let is_empty xs = #xs == 0
-pub let first xs = xs[1]
-pub let last xs = xs[#xs]
-pub let get xs i = xs[i]
-pub let map xs f = [ f(x) | x <- xs ]
-pub let filter xs pred = [ x | x <- xs, pred(x) ]
-pub let range a b = [a to b]
-pub let reverse xs = [ xs[#xs - i + 1] | i <- [1 to #xs] ]
+pub let length (xs: ['a]): number = #xs
+pub let is_empty (xs: ['a]): boolean = #xs == 0
+pub let first (xs: ['a]): 'a = xs[1]
+pub let last (xs: ['a]): 'a = xs[#xs]
+pub let get (xs: ['a]) (i: number): 'a = xs[i]
+pub let map (xs: ['a]) (f: ('a) -> 'b): ['b] = [ f(x) | x <- xs ]
+pub let filter (xs: ['a]) (pred: ('a) -> boolean): ['a] = [ x | x <- xs, pred(x) ]
+pub let range (a: number) (b: number): [number] = [a to b]
+pub let reverse (xs: ['a]): ['a] = [ xs[#xs - i + 1] | i <- [1 to #xs] ]
 
 let reduce_go xs f acc i =
   if i > #xs then acc
   else reduce_go(xs, f, f(acc, xs[i]), i + 1)
-pub let reduce xs f init = reduce_go(xs, f, init, 1)
+pub let reduce (xs: ['a]) (f: ('b, 'a) -> 'b) (init: 'b): 'b = reduce_go(xs, f, init, 1)
 
-pub let each xs f =
+pub let each (xs: ['a]) (f: ('a) -> any): nil =
   let _drop = [ f(x) | x <- xs ]
   nil
 
-pub let sum xs = reduce(xs, fn a b -> a + b, 0)
-pub let product xs = reduce(xs, fn a b -> a * b, 1)
-pub let all xs pred = reduce(xs, fn acc x -> acc and pred(x), true)
-pub let any xs pred = reduce(xs, fn acc x -> acc or pred(x), false)
-pub let count xs pred = reduce(xs, fn acc x -> if pred(x) then acc + 1 else acc, 0)
+pub let sum (xs: [number]): number = reduce(xs, fn a b -> a + b, 0)
+pub let product (xs: [number]): number = reduce(xs, fn a b -> a * b, 1)
+pub let all (xs: ['a]) (pred: ('a) -> boolean): boolean = reduce(xs, fn acc x -> acc and pred(x), true)
+pub let any (xs: ['a]) (pred: ('a) -> boolean): boolean = reduce(xs, fn acc x -> acc or pred(x), false)
+pub let count (xs: ['a]) (pred: ('a) -> boolean): number =
+  reduce(xs, fn acc x -> if pred(x) then acc + 1 else acc, 0)
 
-pub let min xs =
+pub let min (xs: ['a]): 'a? =
   if is_empty(xs) then nil
   else reduce(xs, fn a b -> if a < b then a else b, first(xs))
-pub let max xs =
+pub let max (xs: ['a]): 'a? =
   if is_empty(xs) then nil
   else reduce(xs, fn a b -> if a > b then a else b, first(xs))
 
@@ -36,27 +37,27 @@ let find_go xs pred i =
   if i > #xs then nil
   else if pred(xs[i]) then xs[i]
   else find_go(xs, pred, i + 1)
-pub let find xs pred = find_go(xs, pred, 1)
+pub let find (xs: ['a]) (pred: ('a) -> boolean): 'a? = find_go(xs, pred, 1)
 
-pub let contains xs v = any(xs, fn x -> x == v)
+pub let contains (xs: ['a]) (v: 'a): boolean = any(xs, fn x -> x == v)
 
 let index_of_go xs v i =
   if i > #xs then nil
   else if xs[i] == v then i
   else index_of_go(xs, v, i + 1)
-pub let index_of xs v = index_of_go(xs, v, 1)
+pub let index_of (xs: ['a]) (v: 'a): number? = index_of_go(xs, v, 1)
 
-pub let take xs n = [ xs[i] | i <- [1 to n], i <= #xs ]
-pub let drop xs n = [ xs[i] | i <- [(n + 1) to #xs] ]
+pub let take (xs: ['a]) (n: number): ['a] = [ xs[i] | i <- [1 to n], i <= #xs ]
+pub let drop (xs: ['a]) (n: number): ['a] = [ xs[i] | i <- [(n + 1) to #xs] ]
 
 let concat_pick a b i = if i <= #a then a[i] else b[i - #a]
-pub let concat a b = [ concat_pick(a, b, i) | i <- [1 to (#a + #b)] ]
+pub let concat (a: ['a]) (b: ['a]): ['a] = [ concat_pick(a, b, i) | i <- [1 to (#a + #b)] ]
 
-pub let sort xs =
+pub let sort (xs: ['a]): ['a] =
   let c = [ x | x <- xs ]
   let _drop = table.sort(c)
   c
-pub let sort_by xs cmp =
+pub let sort_by (xs: ['a]) (cmp: ('a, 'a) -> boolean): ['a] =
   let c = [ x | x <- xs ]
   let _drop = table.sort(c, cmp)
   c

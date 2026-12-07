@@ -247,6 +247,7 @@ function M.format_type(t)
   if t.kind == "nullable" then return M.format_type(t.base) .. "?" end
   if t.kind == "list" then return "[" .. M.format_type(t.elem) .. "]" end
   if t.kind == "record" then
+    if t.module then return t.module end
     local fields = {}
     for i, name in ipairs(t.order) do fields[i] = name .. ": " .. M.format_type(t.fields[name]) end
     return "{ " .. table.concat(fields, ", ") .. " }"
@@ -1041,7 +1042,7 @@ function Checker:check_binding(node, env)
   end
 end
 
-function M.check(program)
+local function run(program)
   local c = new_checker()
   c:build_registry(program)
   local genv = scope(nil)
@@ -1061,7 +1062,30 @@ function M.check(program)
     if node.kind == "let" then c:check_binding(node, genv)
     elseif node.kind ~= "type_decl" then c:synth(node, genv) end
   end
+  return c, genv
+end
+
+function M.check(program)
+  local c = run(program)
   return c.diags, c.binding_of, c.type_of
+end
+
+-- A module's type: a record of its `pub let`s' types, printed as the module's name.
+-- nil when the source doesn't parse.
+function M.module_type(source, modname)
+  local program = require("omelette.parser").parse(source)
+  if not program then return nil end
+  local _, genv = run(program)
+  local order, fields = {}, {}
+  for _, node in ipairs(program.stmts) do
+    if node.kind == "let" and node.is_pub and node.name then
+      order[#order + 1] = node.name
+      fields[node.name] = lookup(genv, node.name) or ANY
+    end
+  end
+  local t = record_of(order, fields)
+  t.module = modname
+  return t
 end
 
 return M
