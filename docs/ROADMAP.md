@@ -5,7 +5,7 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-12-04 — generic sum types shipped._
+_Last updated: 2026-12-07 — the stdlib is typed._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -14,13 +14,10 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 
 ## Soon — types, checker, patterns, distribution
 
-- **Generics / parametric variants** — generic functions (`'a` in signatures) and generic
-  sum types (`type Option('a) = Some(value: 'a) | None`) are done. Next: **type
-  aliases**, and **constructors as first-class function values** (construction is inlined
-  today). Since types are erased, this is mostly a *checker + annotation* feature. _Value:
-  Medium · Effort: Medium-High · Fit: OK — do it if you want the optional-typing story to grow._
-  Then **typing the stdlib**: the checker reads the types of a required module, and
-  `std.list` gets generic signatures. `min`, `max`, `find` and `index_of` return `T?`.
+- **Generics / parametric variants** — generic functions (`'a` in signatures), generic
+  sum types (`type Option('a) = Some(value: 'a) | None`) and the typed stdlib are done.
+  Next: **constructors as first-class function values** (construction is inlined today).
+  _Value: Medium · Effort: Medium · Fit: OK._
 
 - **Sum-type checker depth** — **Rust-strict guards** (a guarded-only constructor is
   non-exhaustive), **redundant / unreachable-arm warnings**, and a **`warning` severity** in
@@ -61,6 +58,12 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
   (`assert(type(x) == …)`) from annotations: the "true gradual" soundness down-payment;
   default output stays erased. _Source: typing-model decision._
 - **Lambda parameter annotations** — lambdas are untyped (`any` params) today.
+- **Type aliases** — `type Point = { x: number, y: number }`, a name for a type written
+  out in full today. _Source: v1 spec._
+- **A dict type** — such as `{ [string]: number }`, for tables with arbitrary keys;
+  `std.table`'s dict parameters are `any` without one. _Source: typed-stdlib spec._
+- **Types of required modules** — the checker reads the types of any `require`d `.egg`
+  module, not only the stdlib's. _Source: typed-stdlib spec._
 - **Custom operators, macros.** _Source: v1 spec._
 - **TextMate grammar** for VS Code. Neovim highlights through the LSP's semantic tokens
   and omelette.nvim's syntax file, and the site and playground through Prism.
@@ -138,7 +141,9 @@ Condensed; the `CHANGELOG.md` and each cycle's spec carry the detail.
   worked out at each call, and lambdas take parameter types from the expected function
   type (2026-12-02). **Generic sum types**: `type Option('a) = …`, written `Option(number)`
   in annotations, with the variables worked out when a value is built and bound by
-  constructor patterns (2026-12-04).
+  constructor patterns (2026-12-04). **The stdlib is typed**: a `require` of `std.list`,
+  `std.string` or `std.table` has the module's types, and `min`, `max`, `find` and
+  `index_of` return `T?` (2026-12-07).
 - **Recursion** — top-level forward references / mutual recursion; `pub let` recursion-by-name.
 - **Standard library** — `std.list` / `std.string` / `std.table` (incl. `merge`); **bundled
   self-contained** into the binary + a LuaRocks command build (2026-08-24).
