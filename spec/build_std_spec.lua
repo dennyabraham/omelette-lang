@@ -28,6 +28,17 @@ h.describe("build-std (compile std/*.egg at build time)", function()
     h.truthy(loads(block))               -- the whole block is valid Lua
   end)
 
+  h.it("source_block embeds each module's .egg source for the checker", function()
+    local block = bs.source_block()
+    h.truthy(block:find('package.preload%["omelette.stdsrc"%] = function'))
+    local saved = package.preload["omelette.stdsrc"]
+    assert((loadstring or load)(block))()
+    local srcs = package.preload["omelette.stdsrc"]()
+    package.preload["omelette.stdsrc"] = saved
+    h.eq(srcs["std.list"], bs.source("std.list"))
+    h.eq(srcs["std.table"], bs.source("std.table"))
+  end)
+
   h.it("a missing module raises (a broken build must fail loudly)", function()
     h.truthy(h.throws(function() bs.compile("std.nope") end))
   end)

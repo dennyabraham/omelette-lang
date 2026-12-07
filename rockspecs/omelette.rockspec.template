@@ -28,6 +28,7 @@ build = {
     "cp omelette/*.lua $(LUADIR)/omelette/ && " ..
     "cp omelette/lsp/*.lua $(LUADIR)/omelette/lsp/ && " ..
     "cp build-out/std/*.lua $(LUADIR)/std/ && " ..
+    "cp std/*.egg $(LUADIR)/std/ && " ..
     "sed 's#@LUADIR@#$(LUADIR)#g' bin/omelette.in > $(BINDIR)/omelette && " ..
     "chmod +x $(BINDIR)/omelette",
 }
