@@ -18,6 +18,8 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - A lambda checked against a function type with the same number of parameters takes its parameter types from it: as a call argument, an annotated value, an annotated return value or a constructor field. Errors in such a lambda's body, such as `x .. "!"` on a `number` parameter, used to pass `omelette check` and are now reported.
 - Generic sum types: `type Option('a) = Some(value: 'a) | None` names a type variable, and an annotation gives it, as in `Option(number)`. Building a value works out the variables from its fields, so `Some(1)` is an `Option(number)`, and a `match` binds a constructor's fields with the filled-in types. `None` is an `Option(any)`, and fits any `Option`.
 - A generic type's name without its arguments is an error, such as `'Option' takes 1 type argument, got 0`.
+- The stdlib has types. `let list = require("std.list")` gives `list` the type `std.list`, and calls through it are checked: `list.sum(["a"])` reports `argument 1 expects [number], got [string]`, a lambda passed to `list.map` takes its parameter type from the list, and `list.nope` reports `std.list has no field 'nope'`. `std.table`'s dict parameters are `any`. Other modules' `require`s are `any`, as before.
+- `list.min`, `list.max`, `list.find` and `list.index_of` return a nullable type. `list.min(xs) + 1` used to pass `omelette check`, `build` and `run`, and is now an error until the result is checked for `nil` or given a default with `or`.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

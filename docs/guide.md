@@ -404,6 +404,32 @@ HI
 2
 ```
 
+The checker knows the stdlib's types, such as `map(xs: ['a], f: ('a) -> 'b): ['b]` and
+`split(s: string, sep: string): [string]`, and checks calls through a `require`d
+module. `min`, `max`, `find` and `index_of` return `nil` when there is nothing to
+return, so their results are nullable:
+
+```egg
+let list = require("std.list")
+let lowest = list.min([3, 1]) + 1
+```
+```error
+arithmetic '+' expects number, got number?
+```
+
+`or` gives a value for the `nil` case:
+
+```egg
+let list = require("std.list")
+print((list.min([3, 1]) or 0) + 1)
+```
+```output
+2
+```
+
+`std.table` works on dicts, which have no type of their own, so its dict parameters
+are `any`.
+
 The full set (each takes its collection first, returns a new value):
 
 **`std.list`** — 26 functions.
