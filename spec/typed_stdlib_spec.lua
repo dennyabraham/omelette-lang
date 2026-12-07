@@ -14,6 +14,19 @@ local function read(path)
   return s
 end
 
+local function one(src, message) h.eq(messages(src), { message }) end
+local function clean(src) h.eq(messages(src), {}) end
+
+-- The type of `expr` (after the lines in `pre`), read from the error for assigning it to
+-- a boolean.
+local function type_of(pre, expr)
+  local ms = messages(pre .. "\nlet t = " .. expr .. "\nlet z: boolean = t")
+  local last = ms[#ms] or ""
+  return (last:match("^'z' is declared boolean but assigned (.*)$"))
+end
+
+local L = 'let list = require("std.list")\n'
+
 local function field(mt, name) return mt.fields[name] and tc.format_type(mt.fields[name]) end
 
 h.describe("typed stdlib: signatures", function()
@@ -45,5 +58,55 @@ h.describe("typed stdlib: module types", function()
   end)
   h.it("is nil for a source that doesn't parse", function()
     h.eq(tc.module_type("let x =", "std.list"), nil)
+  end)
+end)
+
+h.describe("typed stdlib: requires", function()
+  h.it("gives a stdlib require the module's type", function()
+    h.eq(type_of(L, "list"), "std.list")
+  end)
+  h.it("reports a name the module doesn't have", function()
+    one(L .. "let n = list.nope", "std.list has no field 'nope'")
+  end)
+  h.it("checks a call's arguments", function()
+    one(L .. 'let n = list.sum(["a"])', "argument 1 expects [number], got [string]")
+  end)
+  h.it("gives a lambda its parameter types", function()
+    one(L .. 'let r = list.map([1, 2], fn x -> x .. "!")', "'..' expects string, got number")
+  end)
+  h.it("returns a nullable from min", function()
+    one(L .. "let n = list.min([3, 1]) + 1", "arithmetic '+' expects number, got number?")
+    clean(L .. "let n = (list.min([3, 1]) or 0) + 1")
+  end)
+  h.it("works out a call's type variables", function()
+    h.eq(type_of(L, "list.map([1], fn x -> x + 1)"), "[number]")
+    h.eq(type_of("", 'require("std.string").split("a b", " ")'), "[string]")
+  end)
+  h.it("checks a value against the list's element type", function()
+    one(L .. 'let b = list.contains([1, 2], "x")', "argument 2 expects number, got string")
+    one(L .. 'let i = list.index_of([1, 2], "x")', "argument 2 expects number, got string")
+  end)
+  h.it("makes a stdlib function's variables any when it's used as a value", function()
+    h.eq(type_of(L, "list.map"), "([any], (any) -> any) -> [any]")
+    one(L .. "let s: string = list.map",
+      "'s' is declared string but assigned ([any], (any) -> any) -> [any]")
+    h.eq(type_of(L, "[1, 2] |> list.sum"), "number")
+  end)
+  h.it("leaves a require the program binds itself alone", function()
+    h.eq(type_of("let require (m: string): number = 1",'require("std.list")'), "number")
+  end)
+  h.it("leaves other requires as any", function()
+    h.eq(type_of("", 'require("std.nope")'), nil)
+    clean('let name = "std.list"\nlet l = require(name)\nlet n = l.nope')
+  end)
+  h.it("is any when the module's source doesn't parse", function()
+    local saved = package.loaded["omelette.stdsrc"]
+    package.loaded["omelette.stdsrc"] = { ["std.list"] = "let x =" }
+    local ok, err = pcall(function()
+      h.eq(type_of(L, "list"), nil)
+      clean(L .. "let n = list.nope")
+    end)
+    package.loaded["omelette.stdsrc"] = saved
+    assert(ok, err)
   end)
 end)
