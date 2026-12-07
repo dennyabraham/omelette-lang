@@ -86,4 +86,22 @@ h.describe("amalgamate", function()
     h.truthy(out:find("EXIT=0", 1, true))        -- clean exit
     os.execute('rm -rf "' .. dir .. '"')
   end)
+
+  h.it("embeds the stdlib's source for the checker", function()
+    h.truthy(amalg.build():find('package.preload%["omelette.stdsrc"%] = function'))
+  end)
+
+  h.it("the single-file binary checks stdlib calls from OUTSIDE the repo", function()
+    local dir = os.tmpname() .. "_types"
+    os.execute('mkdir -p "' .. dir .. '"')
+    local function put(name, data) local f = assert(io.open(dir .. "/" .. name, "w")); f:write(data); f:close() end
+    put("omelette", amalg.build())
+    put("prog.egg", 'let list = require("std.list")\nlet n = list.sum(["a"])\n')
+    local interp = (arg and arg[-1]) or "lua"   -- luajit locally; `lua` on both CI legs
+    local p = io.popen('cd "' .. dir .. '" && "' .. interp .. '" omelette check prog.egg 2>&1; echo EXIT=$?')
+    local out = p:read("*a"); p:close()
+    h.truthy(out:find("argument 1 expects [number], got [string]", 1, true))
+    h.truthy(out:find("EXIT=1", 1, true))
+    os.execute('rm -rf "' .. dir .. '"')
+  end)
 end)

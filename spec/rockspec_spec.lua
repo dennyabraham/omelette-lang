@@ -41,4 +41,8 @@ h.describe("rockspec template", function()
     h.truthy(inst:find("%$%(LUADIR%)"))         -- into LuaRocks' Lua module dir
     h.truthy(inst:find("%$%(BINDIR%)"))         -- and its binary dir
   end)
+
+  h.it("installs std/*.egg beside the compiled std, for the checker", function()
+    h.truthy(rock.build.install_command:find("cp std/%*%.egg %$%(LUADIR%)/std/"))
+  end)
 end)

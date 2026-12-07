@@ -47,6 +47,18 @@ function M.preload_block()
   return table.concat(parts, "\n")
 end
 
+-- The stdlib's .egg source as package.preload["omelette.stdsrc"], a table of module name
+-- to source: the single-file binary's checker reads the stdlib's types from it.
+function M.source_block()
+  local parts = { 'package.preload["omelette.stdsrc"] = function(...)', "return {" }
+  for _, name in ipairs(M.STD) do
+    parts[#parts + 1] = string.format("  [%q] = %q,", name, M.source(name))
+  end
+  parts[#parts + 1] = "}"
+  parts[#parts + 1] = "end"
+  return table.concat(parts, "\n")
+end
+
 function M.write_lua(outdir)
   os.execute('mkdir -p "' .. outdir .. '/std"')
   local written = {}

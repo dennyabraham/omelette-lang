@@ -27,6 +27,8 @@ function M.build()
   -- embed the stdlib as package.preload["std.*"] so `require("std.list")` resolves from any
   -- cwd (Lua's preload searcher precedes the .egg searcher); std/*.egg compiled at build time
   parts[#parts + 1] = build_std.preload_block()
+  -- and the stdlib's .egg source, from which the checker reads the stdlib's types
+  parts[#parts + 1] = build_std.source_block()
   -- os.exit with the CLI's status (a top-level `return` is ignored, so the
   -- single-file binary would otherwise always exit 0 — breaking `check` in scripts)
   parts[#parts + 1] = 'os.exit(require("omelette.cli").main(arg))'
