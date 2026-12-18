@@ -101,6 +101,13 @@ function Parser:parse_unary()
   return self:parse_postfix()
 end
 
+-- a `_` argument: a hole, which makes the call or construction a function of it
+function Parser:parse_hole()
+  if not self:at("punct", "_") then return nil end
+  local ht = self:next()
+  return self:finish({ kind = "hole", line = ht.line, col = ht.col }, ht)
+end
+
 -- field access and calls bind tightest
 function Parser:parse_postfix()
   local node = self:parse_primary()
@@ -113,14 +120,7 @@ function Parser:parse_postfix()
       local t = self:next()
       local args = {}
       if not self:at("punct", ")") then
-        repeat
-          if self:at("punct", "_") then
-            local ht = self:next()
-            args[#args + 1] = self:finish({ kind = "hole", line = ht.line, col = ht.col }, ht)
-          else
-            args[#args + 1] = self:parse_expr_or_form()
-          end
-        until not self:accept_comma()
+        repeat args[#args + 1] = self:parse_hole() or self:parse_expr_or_form() until not self:accept_comma()
       end
       self:expect("punct", ")")
       node = self:finish({ kind = "call", fn = node, args = args, line = t.line, col = t.col }, node)
@@ -197,12 +197,14 @@ function Parser:parse_primary()
         self:next()
         local args = {}
         if not self:at("punct", ")") then
-          repeat args[#args + 1] = self:parse_expr() until not self:accept_comma()
+          repeat args[#args + 1] = self:parse_hole() or self:parse_expr() until not self:accept_comma()
         end
         self:expect("punct", ")")
         return self:finish({ kind = "construct", tag = t.value, positional = true, args = args, line = t.line, col = t.col }, t)
       end
       local fields = {}
+      -- written bare, a declared positional constructor is a function (see codegen)
+      local bare = not self:at("punct", "{") or nil
       if self:at("punct", "{") then
         self:next()
         if not self:at("punct", "}") then
@@ -215,7 +217,7 @@ function Parser:parse_primary()
         end
         self:expect("punct", "}")
       end
-      return self:finish({ kind = "construct", tag = t.value, fields = fields, line = t.line, col = t.col }, t)
+      return self:finish({ kind = "construct", tag = t.value, fields = fields, bare = bare, line = t.line, col = t.col }, t)
     end
     return self:finish({ kind = "ident", name = t.value, line = t.line, col = t.col }, t)
   end

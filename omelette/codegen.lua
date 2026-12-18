@@ -64,6 +64,12 @@ local function gen_pipe(node, ctx)
     for _, a in ipairs(rhs.args) do new_args[#new_args + 1] = a end
     return gen_call({ kind = "call", fn = rhs.fn, args = new_args }, ctx)
   end
+  if rhs.kind == "construct" and (rhs.positional or rhs.bare) then
+    -- piping into a constructor builds it, with lhs as the first field
+    local args = { node.lhs }
+    for _, a in ipairs(rhs.args or {}) do args[#args + 1] = a end
+    return expr({ kind = "construct", tag = rhs.tag, positional = true, args = args }, ctx)
+  end
   -- bare ident / field: call it with the single threaded arg
   return expr(rhs, ctx) .. "(" .. expr(node.lhs, ctx) .. ")"
 end
@@ -263,9 +269,31 @@ expr = function(node, ctx)
     return prefix(node.obj, ctx) .. "[" .. expr(node.key, ctx) .. "]"
   end
   if k == "construct" then
+    local arity = node.bare and ctx.ctors and ctx.ctors[node.tag]
+    if arity then
+      -- a declared positional constructor written bare is a function of its fields
+      local params = {}
+      for i = 1, arity do params[i] = "__c" .. i end
+      local ps = table.concat(params, ", ")
+      return "(function(" .. ps .. ") return { __tag = " .. quote_string(node.tag) .. ", " .. ps .. " } end)"
+    end
     local parts = { "__tag = " .. quote_string(node.tag) }
     if node.positional then
-      for _, a in ipairs(node.args) do parts[#parts + 1] = expr(a, ctx) end
+      local holes = 0
+      for _, a in ipairs(node.args) do
+        if a.kind == "hole" then
+          holes = holes + 1
+          parts[#parts + 1] = "__p" .. holes
+        else
+          parts[#parts + 1] = expr(a, ctx)
+        end
+      end
+      if holes > 0 then
+        local params = {}
+        for i = 1, holes do params[i] = "__p" .. i end
+        return "(function(" .. table.concat(params, ", ") .. ") return { "
+          .. table.concat(parts, ", ") .. " } end)"
+      end
     else
       for _, f in ipairs(node.fields) do
         if f.key == "__tag" then
@@ -412,6 +440,15 @@ end
 
 function M.program(program)
   local ctx = M.new_ctx()
+  -- positional constructors with fields, by tag: written bare, each is a function
+  ctx.ctors = {}
+  for _, node in ipairs(program.stmts) do
+    if node.kind == "type_decl" then
+      for _, v in ipairs(node.variants) do
+        if v.positional and v.arity > 0 then ctx.ctors[v.name] = v.arity end
+      end
+    end
+  end
   local lines = { "local M = {}" }
   -- forward-declare all top-level let names so top-level functions can reference
   -- each other (and recurse) regardless of definition order
