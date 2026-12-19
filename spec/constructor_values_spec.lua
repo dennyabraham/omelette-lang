@@ -86,6 +86,57 @@ pub let e = first(1)
   end)
 end)
 
+local tc = require("omelette.typecheck")
+
+local function messages(src)
+  local out = {}
+  for i, d in ipairs((tc.check(assert(parser.parse(src))))) do out[i] = d.message end
+  return out
+end
+local function one(src, message) h.eq(messages(src), { message }) end
+local function clean(src) h.eq(messages(src), {}) end
+-- The type of `expr` (after the lines in `pre`), read from the error for assigning it to
+-- a boolean.
+local function type_of(pre, expr)
+  local ms = messages(pre .. "\nlet t = " .. expr .. "\nlet z: boolean = t")
+  local last = ms[#ms] or ""
+  return (last:match("^'z' is declared boolean but assigned (.*)$"))
+end
+
+local OPTION = 'let list = require("std.list")\ntype Option(\'a) = Some(value: \'a) | None'
+local PAIR = 'let list = require("std.list")\ntype Pair(\'a) = Pair(x: \'a, y: \'a)'
+
+h.describe("constructor values: types", function()
+  h.it("gives a bare constructor its declaration's function type", function()
+    h.eq(type_of(TREE, "Leaf"), "(any) -> Tree")
+    h.eq(type_of(TREE, "Node"), "(any, any) -> Tree")
+    h.eq(type_of(TREE, "list.map([1, 2], Leaf)"), "[Tree]")
+    clean(TREE .. "let ts = list.map([1, 2], Leaf)")
+  end)
+  h.it("fills a generic constructor's variables with any", function()
+    h.eq(type_of(OPTION, "Some"), "(any) -> Option(any)")
+    h.eq(type_of(OPTION, "list.map([1, 2], Some)"), "[Option(any)]")
+    h.eq(type_of(OPTION, "Some(1)"), "Option(number)")
+  end)
+  h.it("gives a constructor with a hole a function type", function()
+    h.eq(type_of(PAIR, "Pair(1, _)"), "(number) -> Pair(number)")
+    h.eq(#messages(PAIR .. "\nlet ps = list.map([1], Pair(\"a\", _))"), 1)
+    one(PAIR .. "\nlet p = Pair(_)", "constructor 'Pair' expects 2 arguments, got 1")
+  end)
+  h.it("leaves named-field and nullary constructors as they were", function()
+    local shape = "type Shape = Circle { radius: number } | Origin"
+    one(shape .. "\nlet c = Circle", "missing field 'radius' for constructor 'Circle'")
+    h.eq(type_of(shape, "Origin"), "Shape")
+  end)
+  h.it("checks a pipe into a constructor as the construction", function()
+    h.eq(type_of(OPTION, "5 |> Some"), "Option(number)")
+    one(PAIR .. '\nlet p = "x" |> Pair(1)', "argument 2 of 'Pair' expects string, got number")
+  end)
+  h.it("fills an undecided variable of a constructor with a hole with any", function()
+    h.eq(type_of("type P('a, 'b) = P(x: 'a, y: 'b)", "P(1, _)"), "(any) -> P(number, any)")
+  end)
+end)
+
 h.describe("constructor values: unchanged output", function()
   h.it("compiles constructors that aren't functions as before", function()
     h.eq(prog([[

@@ -706,6 +706,16 @@ function Checker:synth_node(node, env)
       for _, a in ipairs(rhs.args) do args[#args + 1] = a end
       return self:synth_call(rhs.fn, args, node, env)
     end
+    if rhs.kind == "construct" and (rhs.positional or rhs.bare) then
+      -- piping into a constructor builds it, with lhs as the first field
+      local built = {}
+      for key, v in pairs(rhs) do built[key] = v end
+      built.positional, built.bare, built.args = true, nil, { node.lhs }
+      for _, a in ipairs(rhs.args or {}) do built.args[#built.args + 1] = a end
+      local t = self:construct(built, env)
+      self.binding_of[rhs] = self.binding_of[built]
+      return t
+    end
     return self:synth_call(rhs, { node.lhs }, node, env)
   end
   if k == "lambda" then
@@ -905,6 +915,14 @@ function Checker:construct(node, env, want)
   local params = owner and self.types[owner.type].params
   local owned, subst = {}, {}
   for _, v in ipairs(params or {}) do owned[v] = true end
+  -- written bare, a positional constructor with fields is a function; its variables
+  -- become any, as a generic function's do when used as a value
+  if node.bare and owner and owner.positional and owner.arity > 0 then
+    local t = fill({ kind = "fun", params = owner.arg_types, ret = sum_of(owner.type, params) },
+      {}, owned)
+    self.type_of[node] = t
+    return t
+  end
   if params and want and want.kind == "sum" and want.name == owner.type and want.args then
     for i, v in ipairs(params) do
       if want.args[i].kind ~= "any" then subst[v] = want.args[i] end
@@ -914,10 +932,13 @@ function Checker:construct(node, env, want)
     local t, ok = self:check_field(value, fill(ft, subst, owned), what, node.tag, env)
     if ok then match_type(ft, t, subst, owned) end
   end
+  local holes = {}
   if node.positional then
     local typed = owner and owner.positional and #node.args == owner.arity
     for i, a in ipairs(node.args) do
-      if typed then field(a, owner.arg_types[i], "argument " .. i) else self:synth(a, env) end
+      if a.kind == "hole" then holes[#holes + 1] = i
+      elseif typed then field(a, owner.arg_types[i], "argument " .. i)
+      else self:synth(a, env) end
     end
     if owner then
       if not owner.positional then
@@ -953,10 +974,19 @@ function Checker:construct(node, env, want)
     end
   end
   if not owner then return ANY end
-  if not params then return sum_of(owner.type) end
-  local args = {}
-  for i, v in ipairs(params) do args[i] = subst[v] or ANY end
-  return sum_of(owner.type, args)
+  local args
+  if params then
+    args = {}
+    for i, v in ipairs(params) do args[i] = subst[v] or ANY end
+  end
+  local t = sum_of(owner.type, args)
+  -- with holes, a function of the holes' fields
+  if #holes > 0 and owner.positional and #node.args == owner.arity then
+    local hp = {}
+    for i, at in ipairs(holes) do hp[i] = fill(owner.arg_types[at], subst, owned) end
+    return { kind = "fun", params = hp, ret = t }
+  end
+  return t
 end
 
 -- The type of a call's callee: for a name, its type as declared, a generic function's
