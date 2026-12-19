@@ -140,6 +140,10 @@ end
 
 local function hover_text(doc, occ)
   local decl = occ.decl
+  -- a constructor used as a function shows its function type
+  if decl.kind == "enumMember" and occ.type and occ.type.kind == "fun" then
+    return decl.name .. " : " .. format_type(occ.type)
+  end
   if decl.kind == "type" or decl.kind == "enumMember" then
     local n = decl.node
     return cap(slice(doc.pos, n.start_line, n.start_col, n.end_line, n.end_col))
