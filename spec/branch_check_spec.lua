@@ -116,9 +116,10 @@ h.describe("branch checking against parameters", function()
     one_error('let h (a: string) (n: number): number = n\nlet r (c: boolean) = "s" |> h(if c then 1 else "a")',
       "else branch is string, argument 2 expects number", '"a"')
   end)
-  h.it("leaves a call with a hole or the wrong argument count to the existing checks", function()
+  h.it("checks a branch beside a hole, and leaves the wrong argument count to the existing checks", function()
     local ADD = "let add (x: number) (y: number): number = x + y\n"
-    clean(ADD .. 'let r (c: boolean) = add(_, if c then 1 else "a")')
+    h.eq(messages(ADD .. 'let r (c: boolean) = add(_, if c then 1 else "a")'),
+      { "else branch is string, argument 2 expects number" })
     h.eq(messages(ADD .. 'let r (c: boolean) = add(if c then 1 else "a")'),
       { "call expects 2 argument(s), got 1" })
   end)

@@ -1018,13 +1018,13 @@ function Checker:synth_call(fnnode, args, callnode, env)
   end
   local ft = self:callee_type(fnnode, env)
   local owned, subst = owned_vars(ft), {}
-  local has_hole = false
-  for _, a in ipairs(args) do if a.kind == "hole" then has_hole = true end end
-  -- a call that is argument-checked checks each argument against its parameter
-  local checked = ft.kind == "fun" and not has_hole and #args == #ft.params
+  local holes = {}
+  -- a call that is argument-checked checks each argument against its parameter; a hole
+  -- counts as an argument and leaves its parameter open
+  local checked = ft.kind == "fun" and #args == #ft.params
   local argtypes = {}
   for i, a in ipairs(args) do
-    if a.kind == "hole" then argtypes[i] = ANY
+    if a.kind == "hole" then argtypes[i] = ANY; holes[#holes + 1] = i
     elseif checked then
       local want = fill(ft.params[i], subst, owned)
       argtypes[i] = self:check_against(a, env, { type = want, arg = i })
@@ -1035,8 +1035,14 @@ function Checker:synth_call(fnnode, args, callnode, env)
     else argtypes[i] = self:synth(a, env) end
   end
   if ft.kind ~= "fun" then return ANY end
-  if not checked and not has_hole then
+  if not checked then
     self:err("call expects " .. #ft.params .. " argument(s), got " .. #argtypes, callnode)
+  end
+  -- with holes, a function of the holes' parameters
+  if #holes > 0 and checked then
+    local hp = {}
+    for i, at in ipairs(holes) do hp[i] = fill(ft.params[at], subst, owned) end
+    return { kind = "fun", params = hp, ret = fill(ft.ret, subst, owned) }
   end
   return fill(ft.ret, subst, owned)
 end
