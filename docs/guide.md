@@ -243,6 +243,30 @@ print(sum(Node(Leaf(1), Node(Leaf(2), Leaf(3)))))
 6
 ```
 
+A positional constructor written without arguments is a function of its fields, so it
+can be passed where a function is expected:
+
+```egg
+let list = require("std.list")
+type Tree = Leaf(n) | Node(l, r)
+let leaves = list.map([1, 2, 3], Leaf)
+print(match leaves[3] with | Leaf(n) -> n | Node(l, r) -> 0)
+```
+```output
+3
+```
+
+`_` leaves a constructor's argument open, as in a call:
+
+```egg
+type Pair = Pair(a, b)
+let with_one = Pair(1, _)
+print(match with_one(2) with | Pair(a, b) -> a + b)
+```
+```output
+3
+```
+
 ## Optional typing and exhaustiveness
 
 Annotate values and signatures with `:`. `omelette check` checks the

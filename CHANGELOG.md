@@ -20,6 +20,11 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - A generic type's name without its arguments is an error, such as `'Option' takes 1 type argument, got 0`.
 - The stdlib has types. `let list = require("std.list")` gives `list` the type `std.list`, and calls through it are checked: `list.sum(["a"])` reports `argument 1 expects [number], got [string]`, a lambda passed to `list.map` takes its parameter type from the list, and `list.nope` reports `std.list has no field 'nope'`. `std.table`'s dict parameters are `any`. Other modules' `require`s are `any`, as before.
 - `list.min`, `list.max`, `list.find` and `list.index_of` return a nullable type. `list.min(xs) + 1` used to pass `omelette check`, `build` and `run`, and is now an error until the result is checked for `nil` or given a default with `or`.
+- A positional constructor written without arguments is a function of its fields, when its `type` is declared in the same file: `list.map([1, 2, 3], Leaf)` builds three `Leaf`s. Its type comes from the declaration, such as `(any) -> Tree`; a generic constructor's variables are `any`, so `list.map([1, 2], Some)` is `[Option(any)]`. A constructor with named fields, a nullary constructor and one declared in another file still build a value when written bare.
+- `_` leaves a positional constructor's argument open, as in a call: `Pair(1, _)` is a function of the second field, of type `(number) -> Pair(number)` when `Pair`'s fields are `'a`.
+- `x |> Some` builds `Some(x)`, and `x |> Pair(1)` builds `Pair(x, 1)`. Both used to compile to a call on a table, which failed at runtime.
+- A call with `_` has a function type: `add(1, _)` is `(number) -> number`. `list.map([1, 2], add(1, _))` used to fail `omelette check` with `argument 2 expects (number) -> any, got number` and now passes.
+- The arguments given to a call with `_` are checked, and holes count toward the argument count. `add("x", _)` and `add(1, 2, _)` used to pass `omelette check`, `build` and `run`, and now fail with `argument 1 expects number, got string` and `call expects 2 argument(s), got 3`.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

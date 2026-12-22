@@ -5,7 +5,7 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-12-07 — the stdlib is typed._
+_Last updated: 2026-12-16 — constructors are function values._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -13,11 +13,6 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 ---
 
 ## Soon — types, checker, patterns, distribution
-
-- **Generics / parametric variants** — generic functions (`'a` in signatures), generic
-  sum types (`type Option('a) = Some(value: 'a) | None`) and the typed stdlib are done.
-  Next: **constructors as first-class function values** (construction is inlined today).
-  _Value: Medium · Effort: Medium · Fit: OK._
 
 - **Sum-type checker depth** — **Rust-strict guards** (a guarded-only constructor is
   non-exhaustive), **redundant / unreachable-arm warnings**, and a **`warning` severity** in
@@ -64,6 +59,9 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
   `std.table`'s dict parameters are `any` without one. _Source: typed-stdlib spec._
 - **Types of required modules** — the checker reads the types of any `require`d `.egg`
   module, not only the stdlib's. _Source: typed-stdlib spec._
+- **Generic function arguments** — working out a generic function's variables when it is
+  passed as an argument; `list.map(xs, Some)` is `[Option(any)]` today.
+  _Source: constructor-values spec._
 - **Custom operators, macros.** _Source: v1 spec._
 - **TextMate grammar** for VS Code. Neovim highlights through the LSP's semantic tokens
   and omelette.nvim's syntax file, and the site and playground through Prism.
@@ -143,7 +141,9 @@ Condensed; the `CHANGELOG.md` and each cycle's spec carry the detail.
   in annotations, with the variables worked out when a value is built and bound by
   constructor patterns (2026-12-04). **The stdlib is typed**: a `require` of `std.list`,
   `std.string` or `std.table` has the module's types, and `min`, `max`, `find` and
-  `index_of` return `T?` (2026-12-07).
+  `index_of` return `T?` (2026-12-07). **Constructors as function values**: a bare
+  positional constructor is a function, `_` holes work in constructors, and a call with
+  holes is checked as a function (2026-12-16).
 - **Recursion** — top-level forward references / mutual recursion; `pub let` recursion-by-name.
 - **Standard library** — `std.list` / `std.string` / `std.table` (incl. `merge`); **bundled
   self-contained** into the binary + a LuaRocks command build (2026-08-24).
