@@ -941,7 +941,9 @@ function Checker:construct(node, env, want)
       else self:synth(a, env) end
     end
     if owner then
-      if not owner.positional then
+      if not owner.positional and #owner.fields == 0 then
+        self:err("constructor '" .. node.tag .. "' takes no arguments", node)
+      elseif not owner.positional then
         self:err("constructor '" .. node.tag .. "' takes named fields, not positional arguments", node)
       elseif #node.args ~= owner.arity then
         self:err("constructor '" .. node.tag .. "' expects " .. owner.arity
@@ -1036,7 +1038,9 @@ function Checker:synth_call(fnnode, args, callnode, env)
   end
   if ft.kind ~= "fun" then return ANY end
   if not checked then
-    self:err("call expects " .. #ft.params .. " argument(s), got " .. #argtypes, callnode)
+    -- a pipe puts its value first and doesn't fill a hole, so say where it went
+    local note = callnode.kind == "pipe" and #holes > 0 and " (the piped value is argument 1)" or ""
+    self:err("call expects " .. #ft.params .. " argument(s), got " .. #argtypes .. note, callnode)
   end
   -- with holes, a function of the holes' parameters
   if #holes > 0 and checked then

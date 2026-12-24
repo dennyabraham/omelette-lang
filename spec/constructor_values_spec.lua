@@ -150,7 +150,7 @@ h.describe("partial application: types", function()
   end)
   h.it("counts holes toward the argument count", function()
     one(ADD .. "\nlet f = add(1, 2, _)", "call expects 2 argument(s), got 3")
-    one(ADD .. "\nlet f = 3 |> add(_, 1)", "call expects 2 argument(s), got 3")
+    one(ADD .. "\nlet f = 3 |> add(_, 1)", "call expects 2 argument(s), got 3 (the piped value is argument 1)")
   end)
   h.it("fills a generic function's undecided variables with any", function()
     h.eq(type_of(ADD, "list.map(_, fn x -> x)"), "([any]) -> [any]")
@@ -158,6 +158,57 @@ h.describe("partial application: types", function()
   h.it("leaves a call with holes on an unknown function as any", function()
     clean("let g = print(_)\nlet z: number = g")
     clean("let f a b = a\nlet g = f(1, _)")
+  end)
+end)
+
+local function parse_error(src)
+  local _, err = parser.parse(src)
+  return err and err.message
+end
+local RESERVED = "names starting with '__' are reserved"
+
+h.describe("reserved names", function()
+  h.it("rejects a name starting with __ wherever a name is bound or used", function()
+    for _, src in ipairs({
+      "let __p1 = 5",
+      "let f __x = 1",
+      "let f (__x: number) = 1",
+      "let g = fn __x -> 1",
+      "let a = __p1",
+      "let xs = [ 1 | __x <- [1] ]",
+      "let xs = [ 1 | k, __v <- {} ]",
+      "let [__a] = [1]",
+      "let { __a } = { __a = 1 }",
+      "let r = match 1 with | __a -> 1",
+    }) do
+      h.eq(parse_error(src), RESERVED)
+    end
+  end)
+  h.it("allows __ in field names and inside a name", function()
+    h.eq(parse_error("let r = { __a = 1 }.__a"), nil)
+    h.eq(parse_error("let { __a: a } = { __a = 1 }"), nil)
+    h.eq(parse_error("let a__b = 1"), nil)
+  end)
+  h.it("keeps the REPL's result line working", function()
+    local repl = require("omelette.repl")
+    local s = repl.new_session()
+    local _, err
+    _, err, s = repl.eval_line("let x = 2", s)
+    h.eq(err, nil)
+    h.eq((repl.eval_line("x + 1", s)), 3)
+  end)
+end)
+
+h.describe("pipes into constructors that aren't positional", function()
+  h.it("rejects a pipe into a constructor with braces", function()
+    h.eq(parse_error("let c = 1 |> Circle { radius = 1 }"),
+      "cannot pipe into 'Circle { … }': a pipe passes its value as the first positional argument")
+  end)
+  h.it("says a nullary constructor takes no arguments", function()
+    local shape = "type Shape = Circle { radius: number } | Origin"
+    one(shape .. "\nlet o = 1 |> Origin", "constructor 'Origin' takes no arguments")
+    one(shape .. "\nlet o = Origin(1)", "constructor 'Origin' takes no arguments")
+    one(shape .. "\nlet c = 1 |> Circle", "constructor 'Circle' takes named fields, not positional arguments")
   end)
 end)
 

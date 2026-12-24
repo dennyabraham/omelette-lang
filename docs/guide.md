@@ -42,7 +42,8 @@ print(inc(4))
 
 ## Pipes
 
-`|>` feeds its left side as the first argument of the call on its right.
+`|>` feeds its left side as the first argument of the call on its right. It
+doesn't fill an `_` hole: `xs |> list.map(_, f)` is `list.map(xs, _, f)`.
 
 ```egg
 let list = require("std.list")
