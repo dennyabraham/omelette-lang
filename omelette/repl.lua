@@ -19,7 +19,7 @@ function M.eval_line(line, session)
     body = table.concat(session.preamble, "\n") .. "\npub let __result = " .. line
   end
 
-  local mod, err = compiler.eval(body, "repl")
+  local mod, err = compiler.eval(body, "repl", { allowed = { __result = true } })
   if err then return nil, err, session end
 
   if is_let then

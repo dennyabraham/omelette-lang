@@ -25,6 +25,10 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - `x |> Some` builds `Some(x)`, and `x |> Pair(1)` builds `Pair(x, 1)`. Both used to compile to a call on a table, which failed at runtime.
 - A call with `_` has a function type: `add(1, _)` is `(number) -> number`. `list.map([1, 2], add(1, _))` used to fail `omelette check` with `argument 2 expects (number) -> any, got number` and now passes.
 - The arguments given to a call with `_` are checked, and holes count toward the argument count. `add("x", _)` and `add(1, 2, _)` used to pass `omelette check`, `build` and `run`, and now fail with `argument 1 expects number, got string` and `call expects 2 argument(s), got 3`.
+- A pipe into a call with `_` puts the piped value first and leaves the hole open: `xs |> list.map(_, f)` is `list.map(xs, _, f)`. It used to pass `omelette check` and return a function; it now fails with `call expects 2 argument(s), got 3 (the piped value is argument 1)`.
+- Names starting with `__` are reserved, and a program that binds or uses one, such as `let __p1 = 5`, is a syntax error. The compiler uses such names for its own locals, and a program's `__p1` could be captured by the function made for a hole. Field names, such as `r.__a`, may still start with `__`.
+- A pipe into a constructor with named fields, such as `1 |> Circle { radius = 1 }`, is a syntax error. It used to pass `omelette check` and compile to Lua that failed to load.
+- Giving an argument to a constructor with no fields, as in `Origin(1)` or `1 |> Origin`, reports `constructor 'Origin' takes no arguments` instead of `takes named fields, not positional arguments`.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

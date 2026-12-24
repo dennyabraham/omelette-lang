@@ -30,6 +30,16 @@ function Parser:fail(msg)
   self.err = errors.new(msg, t.line, t.col, self.source, t.end_line, t.end_col)
   error("__parse__")  -- internal unwind, caught at top
 end
+-- Names starting with `__` are kept for the locals the code generator makes (`__p1`,
+-- `__acc1`, …), so a program's name can't be captured by one. Field names may use them.
+function Parser:check_name(tok)
+  if tok.value:sub(1, 2) == "__" and not (self.allowed and self.allowed[tok.value]) then
+    self.err = errors.new("names starting with '__' are reserved", tok.line, tok.col,
+      self.source, tok.end_line, tok.end_col)
+    error("__parse__")
+  end
+  return tok
+end
 -- Sets node's source range: from `from` (a token, or a node whose range starts the
 -- new one) to the end of the last consumed token.
 function Parser:finish(node, from)
@@ -69,7 +79,13 @@ function Parser:parse_pipe()
   local left = self:parse_binop(0)
   while self:at("op", "|>") do
     local t = self:next()
+    local rt = self:peek()
     local right = self:parse_binop(0)
+    if right.kind == "construct" and not right.positional and not right.bare then
+      self.err = errors.new("cannot pipe into '" .. right.tag .. " { … }': a pipe passes its value"
+        .. " as the first positional argument", rt.line, rt.col, self.source, right.end_line, right.end_col)
+      error("__parse__")
+    end
     left = self:finish({ kind = "pipe", lhs = left, rhs = right, line = t.line, col = t.col }, left)
   end
   return left
@@ -152,7 +168,7 @@ function Parser:parse_qualifiers()
     local cur, nxt = self:peek(), self:peek2()
     local t3, t4 = self.toks[self.pos + 2], self.toks[self.pos + 3]
     if cur.type == "ident" and nxt and nxt.type == "op" and nxt.value == "<-" then
-      local name_tok = self:next()
+      local name_tok = self:check_name(self:next())
       self:expect("op", "<-")
       local source = self:parse_expr()
       quals[#quals + 1] = self:finish({ kind = "generator", name = name_tok.value, name_tok = name_tok,
@@ -160,9 +176,9 @@ function Parser:parse_qualifiers()
       has_gen = true
     elseif cur.type == "ident" and nxt and nxt.type == "punct" and nxt.value == ","
         and t3 and t3.type == "ident" and t4 and t4.type == "op" and t4.value == "<-" then
-      local name_tok = self:next()
+      local name_tok = self:check_name(self:next())
       self:expect("punct", ",")
-      local value_tok = self:expect("ident")
+      local value_tok = self:check_name(self:expect("ident"))
       self:expect("op", "<-")
       local source = self:parse_expr()
       quals[#quals + 1] = self:finish({ kind = "generator", name = name_tok.value, name_tok = name_tok,
@@ -219,6 +235,7 @@ function Parser:parse_primary()
       end
       return self:finish({ kind = "construct", tag = t.value, fields = fields, bare = bare, line = t.line, col = t.col }, t)
     end
+    self:check_name(t)
     return self:finish({ kind = "ident", name = t.value, line = t.line, col = t.col }, t)
   end
   if self:at("punct", "(") then
@@ -459,7 +476,7 @@ function Parser:parse_let()
     return self:finish({ kind = "let", pattern = pattern, value = value,
              is_pub = is_pub, line = startt.line, col = startt.col }, startt)
   end
-  local name_tok = self:expect("ident")
+  local name_tok = self:check_name(self:expect("ident"))
   local name = name_tok.value
   -- params: bare `ident` (untyped -> false) or parenthesized `(ident: type)`
   local params, param_types, param_toks = nil, nil, nil
@@ -470,7 +487,7 @@ function Parser:parse_let()
     param_toks = param_toks or {}
     if self:at("punct", "(") then
       self:next()
-      local ptok = self:expect("ident")
+      local ptok = self:check_name(self:expect("ident"))
       self:expect("op", ":")
       local ptype = self:parse_type()
       self:expect("punct", ")")
@@ -479,7 +496,7 @@ function Parser:parse_let()
       param_types[#params] = ptype
       has_typed_param = true
     else
-      local ptok = self:next()
+      local ptok = self:check_name(self:next())
       params[#params + 1] = ptok.value
       param_toks[#params] = ptok
       param_types[#params] = false
@@ -592,7 +609,7 @@ function Parser:parse_lambda()
   local t = self:expect("keyword", "fn")
   local params, param_toks = {}, {}
   while self:at("ident") do
-    param_toks[#param_toks + 1] = self:next()
+    param_toks[#param_toks + 1] = self:check_name(self:next())
     params[#params + 1] = param_toks[#param_toks].value
   end
   self:expect("op", "->")
@@ -647,7 +664,7 @@ function Parser:parse_pattern()
         local key = keytok.value
         local pat
         if self:at("op", ":") then self:next(); pat = self:parse_pattern()
-        else pat = self:finish({ kind = "var", name = key }, keytok) end
+        else pat = self:finish({ kind = "var", name = self:check_name(keytok).value }, keytok) end
         fields[#fields + 1] = { key = key, key_tok = keytok, pat = pat }
       until not self:accept_comma()
     end
@@ -680,7 +697,7 @@ function Parser:parse_pattern()
           local key = keytok.value
           local p
           if self:at("op", ":") then self:next(); p = self:parse_pattern()
-          else p = self:finish({ kind = "var", name = key }, keytok) end
+          else p = self:finish({ kind = "var", name = self:check_name(keytok).value }, keytok) end
           fields[#fields + 1] = { key = key, key_tok = keytok, pat = p }
         until not self:accept_comma()
       end
@@ -688,7 +705,7 @@ function Parser:parse_pattern()
     end
     return self:finish({ kind = "ctor_pat", tag = id.value, fields = fields }, t)
   end
-  return self:finish({ kind = "var", name = id.value }, t)
+  return self:finish({ kind = "var", name = self:check_name(id).value }, t)
 end
 
 function Parser:parse_match()
@@ -739,11 +756,13 @@ function M.parse_expr_string(source)
   end)
 end
 
--- full program parser is completed in Task 5; expose a stub used by tests there
-function M.parse(source)
+-- full program parser is completed in Task 5; expose a stub used by tests there.
+-- opts.allowed is a set of reserved names the caller's own generated source uses.
+function M.parse(source, opts)
   local toks, lerr = lexer.tokenize(source)
   if not toks then return nil, lerr end
   local p = new_parser(toks, source)
+  p.allowed = opts and opts.allowed
   return run(p, function() return p:parse_program() end)
 end
 

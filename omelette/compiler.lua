@@ -12,7 +12,7 @@ function M.check(source)
 end
 
 function M.compile(source, opts)
-  local program, perr = parser.parse(source)
+  local program, perr = parser.parse(source, opts)
   if not program then return nil, perr end
   if opts and opts.check then
     local typecheck = require("omelette.typecheck")
@@ -29,8 +29,8 @@ function M.compile(source, opts)
   return lua, nil
 end
 
-function M.eval(source, name)
-  local lua, err = M.compile(source)
+function M.eval(source, name, opts)
+  local lua, err = M.compile(source, opts)
   if not lua then return nil, err end
   -- load() works on both Lua 5.1 (loadstring) and 5.2+; prefer load if it takes a string
   local chunk, lerr
