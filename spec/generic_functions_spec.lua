@@ -80,7 +80,7 @@ h.describe("generic functions: calls", function()
   end)
   h.it("checks later arguments against what earlier ones set", function()
     one(PAIR .. '\nlet r = pair(1, "x")', "argument 2 expects number, got string")
-    one(MAP .. "\nlet r = map(3, fn x -> x)", "argument 1 expects [any], got number")
+    one(MAP .. "\nlet r = map(3, fn x -> x)", "argument 1 expects ['a], got number")
     one("let fold (xs: ['a]) (init: 'b) (f: ('b, 'a) -> 'b): 'b = init\n" ..
       'let r = fold([1], 0, fn acc x -> "s")',
       "argument 3 expects (number, number) -> number, got (number, number) -> string")
