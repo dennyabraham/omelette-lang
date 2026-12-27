@@ -100,7 +100,7 @@ h.describe("amalgamate", function()
     local interp = (arg and arg[-1]) or "lua"   -- luajit locally; `lua` on both CI legs
     local p = io.popen('cd "' .. dir .. '" && "' .. interp .. '" omelette check prog.egg 2>&1; echo EXIT=$?')
     local out = p:read("*a"); p:close()
-    h.truthy(out:find("argument 1 expects [number], got [string]", 1, true))
+    h.truthy(out:find("element 1 is string, argument 1 expects number", 1, true))
     h.truthy(out:find("EXIT=1", 1, true))
     os.execute('rm -rf "' .. dir .. '"')
   end)
