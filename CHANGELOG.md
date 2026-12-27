@@ -31,6 +31,8 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - Giving an argument to a constructor with no fields, as in `Origin(1)` or `1 |> Origin`, reports `constructor 'Origin' takes no arguments` instead of `takes named fields, not positional arguments`.
 - `if` branches or `match` arms that are functions with the same number of parameters join one parameter at a time: `(number) -> number` and `(string) -> string` give `(any) -> any`. They used to give `any`, so calling the result with the wrong number of arguments passed `omelette check` (#64).
 - Joining an empty list with a typed one no longer depends on the order: `if c then [] else [1]` is `[number]`, as `if c then [1] else []` already was. It used to be `[any]`. The same holds inside lists and record fields (#68).
+- A nullable list or record can't be used in a record update, a destructuring `let` or a generator until it's checked for `nil`, the same as for field access. With `p: { x: number }?`, `{ p with x = 2 }` reports `record update expects { x: number }, got { x: number }?`. These used to pass `omelette check` and give `any` (#66).
+- Reading a field of a list, such as `xs.y` with `xs: [number]`, reports `[number] has no field 'y'`. It used to pass `omelette check` and give `any` (#69).
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.
