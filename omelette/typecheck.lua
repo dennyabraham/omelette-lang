@@ -224,10 +224,11 @@ local function join(a, b)
     end
     return sum_of(a.name, args)
   end
-  if same(a, b) then return a end
-  if a.kind == "nil" then return nullable(b) end
-  if b.kind == "nil" then return nullable(a) end
-  if a.kind == "list" and b.kind == "list" then return list_of(join(a.elem, b.elem)) end
+  -- two lists: an any element (such as []'s) takes the other's, so order doesn't matter
+  if a.kind == "list" and b.kind == "list" then
+    local x, y = a.elem, b.elem
+    return list_of(x.kind == "any" and y or y.kind == "any" and x or join(x, y))
+  end
   if a.kind == "record" and b.kind == "record" and #a.order == #b.order then
     local fields = {}
     for _, name in ipairs(a.order) do
@@ -235,6 +236,15 @@ local function join(a, b)
       fields[name] = join(a.fields[name], b.fields[name])
     end
     return record_of(a.order, fields)
+  end
+  if same(a, b) then return a end
+  if a.kind == "nil" then return nullable(b) end
+  if b.kind == "nil" then return nullable(a) end
+  -- two functions of the same parameter count join one position at a time
+  if a.kind == "fun" and b.kind == "fun" and #a.params == #b.params then
+    local params = {}
+    for i = 1, #a.params do params[i] = join(a.params[i], b.params[i]) end
+    return { kind = "fun", params = params, ret = join(a.ret, b.ret) }
   end
   if a.kind == "nullable" and same(a.base, b) then return a end
   if b.kind == "nullable" and same(b.base, a) then return b end
