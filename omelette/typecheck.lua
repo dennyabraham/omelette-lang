@@ -674,6 +674,8 @@ function Checker:synth_node(node, env)
       if ft and ft.vars and self.callee ~= node then return fill(ft, {}, owned_vars(ft)) end
       if ft then return ft end
       self:err(tyname(ot) .. " has no field '" .. node.name .. "'", node)
+    elseif k == "field" and ot.kind == "list" then
+      self:err(tyname(ot) .. " has no field '" .. node.name .. "'", node)
     elseif k == "index" and ot.kind == "list" then
       if not fits(kt, NUMBER) then self:err("index expects number, got " .. tyname(kt), node.key) end
       return ot.elem
@@ -770,7 +772,7 @@ function Checker:synth_node(node, env)
     return record_of(order, fields)
   end
   if k == "record_update" then
-    local bt = self:synth(node.base, env)
+    local bt = self:not_nil_collection(self:synth(node.base, env), "record update", node.base)
     local order, fields = {}, {}
     if bt.kind == "record" then
       for i, name in ipairs(bt.order) do order[i] = name; fields[name] = bt.fields[name] end
@@ -789,7 +791,7 @@ function Checker:synth_node(node, env)
     local s = scope(env)
     for _, q in ipairs(node.quals) do
       if q.kind == "generator" then
-        local st = self:synth(q.source, s)
+        local st = self:not_nil_collection(self:synth(q.source, s), "generator", q.source)
         local vt = q.value_name and ANY or elem_type(st)
         self:declare(s, q.name, vt, self:decl(q.name, "variable", q.name_tok, q))
         if q.value_name then
@@ -1061,11 +1063,22 @@ function Checker:synth_call(fnnode, args, callnode, env)
   return fill(ft.ret, subst, owned)
 end
 
+-- t, or any after an error when t is a nullable list or record, which `what` (such as
+-- `generator`) can't use until it is checked for nil
+function Checker:not_nil_collection(t, what, at)
+  if t.kind == "nullable" and (t.base.kind == "list" or t.base.kind == "record") then
+    self:err(what .. " expects " .. tyname(t.base) .. ", got " .. tyname(t), at)
+    return ANY
+  end
+  return t
+end
+
 -- check a `let` binding and add it to the scope
 function Checker:check_binding(node, env)
   if node.pattern then
     -- destructuring let: the pattern's names take their types from the value's
-    self:declare_pattern(node.pattern, env, self:synth(node.value, env), node)
+    local vt = self:not_nil_collection(self:synth(node.value, env), "pattern", node.value)
+    self:declare_pattern(node.pattern, env, vt, node)
     return
   end
   if node.param_types then for _, t in pairs(node.param_types) do self:bind_annotation(t) end end
