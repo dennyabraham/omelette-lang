@@ -36,6 +36,7 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - A `type` declaration named `number`, `string`, `boolean` or `any` reports `'number' is a built-in type`. It used to be accepted, but its name couldn't be used, since the annotation `number` still meant the built-in type (#70).
 - A second `type` declaration with the same name reports `type 'A' declared twice`, and is otherwise ignored. The two used to merge silently, so `A` had the constructors of both (#71).
 - A list literal checked against a list type, from an annotation, a parameter, a return type or a constructor field, has each element checked against the element type, and a wrong element is reported where it is: `let n: [string] = ["a", 2]` reports `element 2 is number, declared string`. A literal with elements of unlike types, such as `let n: [[number]] = [[1], ["x"]]`, used to pass `omelette check`, since its elements joined to `any` (#77).
+- `list.contains` and `list.index_of` take `nil` as the value: `list.contains([1], nil)` used to fail `omelette check` with `argument 2 expects number, got nil`, and now passes. A value of another type is still an error, now worded `argument 2 expects number?, got string` (#81).
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

@@ -39,13 +39,13 @@ let find_go xs pred i =
   else find_go(xs, pred, i + 1)
 pub let find (xs: ['a]) (pred: ('a) -> boolean): 'a? = find_go(xs, pred, 1)
 
-pub let contains (xs: ['a]) (v: 'a): boolean = any(xs, fn x -> x == v)
+pub let contains (xs: ['a]) (v: 'a?): boolean = any(xs, fn x -> x == v)
 
 let index_of_go xs v i =
   if i > #xs then nil
   else if xs[i] == v then i
   else index_of_go(xs, v, i + 1)
-pub let index_of (xs: ['a]) (v: 'a): number? = index_of_go(xs, v, 1)
+pub let index_of (xs: ['a]) (v: 'a?): number? = index_of_go(xs, v, 1)
 
 pub let take (xs: ['a]) (n: number): ['a] = [ xs[i] | i <- [1 to n], i <= #xs ]
 pub let drop (xs: ['a]) (n: number): ['a] = [ xs[i] | i <- [(n + 1) to #xs] ]
