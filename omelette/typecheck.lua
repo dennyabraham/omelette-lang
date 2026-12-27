@@ -708,7 +708,7 @@ function Checker:synth_node(node, env)
       if ft and ft.vars and self.callee ~= node then return fill(ft, {}, owned_vars(ft)) end
       if ft then return ft end
       self:err(tyname(ot) .. " has no field '" .. node.name .. "'", node)
-    elseif k == "field" and ot.kind == "list" then
+    elseif k == "field" and (ot.kind == "list" or ot.kind == "nil") then
       self:err(tyname(ot) .. " has no field '" .. node.name .. "'", node)
     elseif k == "index" and ot.kind == "list" then
       if not fits(kt, NUMBER) then self:err("index expects number, got " .. tyname(kt), node.key) end
