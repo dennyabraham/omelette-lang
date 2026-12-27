@@ -894,6 +894,19 @@ function Checker:check_against(node, env, want, branch)
     local s = scope(env)
     for _, st in ipairs(node.stmts) do self:check_binding(st, s) end
     t = self:check_against(node.result, s, want, branch)
+  elseif k == "array" and want.type.kind == "list" then
+    -- each element is checked against the element type, so a wrong one is reported where
+    -- it is. With every element fitting, the literal has its own type, which a generic
+    -- call works its variables out from; after an error it has the expected type, so the
+    -- whole literal isn't reported again.
+    local elem = { type = want.type.elem, arg = not want.whole and want.arg or nil }
+    local et, ok = nil, true
+    for i, it in ipairs(node.items) do
+      local it_t = self:check_against(it, env, elem, "element " .. i)
+      ok = ok and fits(it_t, elem.type)
+      et = et and join(et, it_t) or it_t
+    end
+    t = ok and list_of(et or ANY) or want.type
   elseif k == "lambda" and want.type.kind == "fun" and #node.params == #want.type.params then
     -- the lambda's parameters take the expected function type's parameter types
     local s, params = self:lambda_scope(node, env, want.type.params)
