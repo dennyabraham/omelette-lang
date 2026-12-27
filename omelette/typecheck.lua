@@ -311,7 +311,8 @@ end
 local Checker = {}
 Checker.__index = Checker
 local function new_checker()
-  return setmetatable({ diags = {}, binding_of = {}, type_of = {}, decl_at = {}, sig_memo = {} }, Checker)
+  return setmetatable({ diags = {}, binding_of = {}, type_of = {}, decl_at = {}, sig_memo = {},
+    wrong_type = {} }, Checker)
 end
 function Checker:err(msg, node)
   -- type nodes carry only start_line/start_col
@@ -373,6 +374,7 @@ function Checker:declare_pattern(pat, env, ty)
       -- a generic type prints with its declared variables, as in `Rec('a)`
       local want = sum_of(owner.type, self.types[owner.type].params)
       self:err("constructor pattern '" .. pat.tag .. "' expects " .. tyname(want) .. ", got " .. tyname(ty), pat)
+      self.wrong_type[pat] = true
     end
     local owned, subst = {}, {}
     if typed then
@@ -608,6 +610,8 @@ function Checker:validate_pattern(pat)
   if k == "ctor_pat" then
     local owner = self.ctor_owner[pat.tag]
     if owner then self.binding_of[pat] = owner.decl end
+    -- a constructor of another type was reported as that; its shape isn't checked
+    if self.wrong_type[pat] then owner = nil end
     if pat.positional then
       if owner then
         if not owner.positional then
@@ -870,10 +874,12 @@ function Checker:lambda_scope(node, env, param_types)
 end
 
 -- The scope a match arm's body runs in, after the arm's pattern and guard are checked.
-function Checker:enter_case(c, node, env, subject_t)
-  self:validate_pattern(c.pattern)
+-- The pattern's types are checked first, so a constructor of another type is reported
+-- once, as that, and not again for its shape.
+function Checker:enter_case(c, env, subject_t)
   local s = scope(env)
   self:declare_pattern(c.pattern, s, subject_t)
+  self:validate_pattern(c.pattern)
   if c.guard then self:synth(c.guard, s) end
   return s
 end
@@ -887,7 +893,7 @@ function Checker:each_arm(node, env, body)
   for _, c in ipairs(node.cases) do
     local arm_env = env
     if t ~= subject_t and node.subject.kind == "ident" then arm_env = narrowed(env, node.subject.name, t) end
-    body(c, self:enter_case(c, node, arm_env, t))
+    body(c, self:enter_case(c, arm_env, t))
     if t.kind == "nullable" and is_nil_arm(c) then t = t.base end
   end
 end
