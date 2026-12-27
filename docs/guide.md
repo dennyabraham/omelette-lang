@@ -300,7 +300,9 @@ else branch is string, declared number
 ```
 
 `T?` is a `T` or `nil`. It can't be used as a `T` until it's checked for `nil`, with
-`== nil`, `~= nil` or a `match` with a `nil` arm. `x or d` is a `T` when `d` is.
+`== nil`, `~= nil` or a `match` with a `nil` arm. The check also holds on the right
+of `and`, as in `x ~= nil and x > 0`, and its opposite on the right of `or`. `x or d`
+is a `T` when `d` is.
 
 ```egg
 let next (x: number?): number = if x == nil then 0 else x + 1

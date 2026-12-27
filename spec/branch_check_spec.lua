@@ -127,7 +127,7 @@ h.describe("branch checking against parameters", function()
     one_error('let ap (f: (number) -> number) = f(1)\nlet r (c: boolean) = ap(if c then fn x -> "a" else fn x -> x)',
       "then branch returns string, argument 1 expects (number) -> number", '"a"')
     one_error('let ap (f: (number) -> number) = f(1)\nlet r (c: boolean) = ap(if c then fn x -> x else fn x -> (if x > 0 then x else "n"))',
-      "else branch is string, declared number", '"n"')
+      "else branch is string, expected number", '"n"')
   end)
   h.it("keeps the argument message for an argument that is not a branch", function()
     one_error(G .. 'let r = g("a")', "argument 1 expects number, got string", '"a"')

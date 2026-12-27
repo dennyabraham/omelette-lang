@@ -416,14 +416,33 @@ function Checker:nil_test(cond, env)
   return id.name, t, cond.op == "=="
 end
 
--- The scopes for an `if`'s then and else branches, narrowed by a nil test.
-function Checker:if_scopes(node, env)
-  local name, t, is_eq = self:nil_test(node.cond, env)
+-- The scopes where cond is true and where it is false, narrowed by its nil tests. A
+-- test on the left of `and` holds on its right and where the `and` is true; on the left
+-- of `or`, its opposite holds on the right and where the `or` is false.
+function Checker:cond_scopes(cond, env)
+  if cond.kind == "unop" and cond.op == "not" then
+    local t, f = self:cond_scopes(cond.operand, env)
+    return f, t
+  end
+  if cond.kind == "binop" and cond.op == "and" then
+    local lt = self:cond_scopes(cond.lhs, env)
+    local t = self:cond_scopes(cond.rhs, lt)
+    return t, env
+  end
+  if cond.kind == "binop" and cond.op == "or" then
+    local _, lf = self:cond_scopes(cond.lhs, env)
+    local _, f = self:cond_scopes(cond.rhs, lf)
+    return env, f
+  end
+  local name, t, is_eq = self:nil_test(cond, env)
   if not name then return env, env end
   local nonnil, isnil = narrowed(env, name, t.base), narrowed(env, name, NILT)
   if is_eq then return isnil, nonnil end
   return nonnil, isnil
 end
+
+-- The scopes for an `if`'s then and else branches.
+function Checker:if_scopes(node, env) return self:cond_scopes(node.cond, env) end
 
 -- An unguarded `nil` pattern, after which a match subject can't be nil.
 local function is_nil_arm(c)
@@ -698,8 +717,12 @@ function Checker:synth_node(node, env)
     return ANY
   end
   if k == "binop" then
-    local lt, rt = self:synth(node.lhs, env), self:synth(node.rhs, env)
     local op = node.op
+    -- the right side of `and` runs where the left is true, of `or` where it is false
+    local renv = env
+    if op == "and" then renv = self:cond_scopes(node.lhs, env)
+    elseif op == "or" then renv = select(2, self:cond_scopes(node.lhs, env)) end
+    local lt, rt = self:synth(node.lhs, env), self:synth(node.rhs, renv)
     if ARITH[op] then
       if not fits(lt, NUMBER) then self:err("arithmetic '" .. op .. "' expects number, got " .. tyname(lt), node.lhs) end
       if not fits(rt, NUMBER) then self:err("arithmetic '" .. op .. "' expects number, got " .. tyname(rt), node.rhs) end
@@ -876,10 +899,39 @@ end
 -- and a body that doesn't fit is reported as what the branch returns.
 -- Returns want.type for an `if` or `match`, so the caller's own check passes, and the
 -- expression's own type otherwise.
+-- Checks each part of a list or record literal (its `items`, or its `fields` as
+-- { key, value }) against the type that part, by `part_type(i, key)`, should have, and
+-- labels a wrong part `element 2` or `field 'x'`, followed by the argument it's in, as in
+-- `element 2 of argument 1 is string, expected number`. Returns the part types, by
+-- index or key, and whether every checked part fit.
+function Checker:check_parts(parts, env, want, part_type, label)
+  -- the argument, or the part of one, the literal is; nil when it's a whole value
+  local within = want.within or (want.arg and not want.whole and ("argument " .. want.arg)) or nil
+  local expect = want.expect or (want.arg and "expected ") or nil
+  local types, ok = {}, true
+  for i, p in ipairs(parts) do
+    -- a record field is { key, value }; a list item is the node itself
+    local key = p.key
+    local value = key and p.value or p
+    local pt = part_type(i, key)
+    local name = label(i, key) .. (within and (" of " .. within) or "")
+    if pt then
+      types[key or i] = self:check_against(value, env,
+        { type = pt, within = within and name or nil, expect = expect }, name)
+      ok = ok and fits(types[key or i], pt)
+    else
+      types[key or i] = self:synth(value, env)
+    end
+  end
+  return types, ok
+end
+
 function Checker:check_against(node, env, want, branch)
   local k, t = node.kind, nil
   -- inside a lambda's body the type is the lambda's return type, not the argument's
-  local inner = { type = want.type, arg = not want.whole and want.arg or nil }
+  local inner = { type = want.type, arg = not want.whole and want.arg or nil, expect = want.expect }
+  -- a list or record literal checked against T? is checked against T
+  local lit_want = want.type.kind == "nullable" and want.type.base or want.type
   if k == "if" then
     self:synth(node.cond, env)
     local then_env, else_env = self:if_scopes(node, env)
@@ -894,28 +946,33 @@ function Checker:check_against(node, env, want, branch)
     local s = scope(env)
     for _, st in ipairs(node.stmts) do self:check_binding(st, s) end
     t = self:check_against(node.result, s, want, branch)
-  elseif k == "array" and want.type.kind == "list" then
+  elseif k == "array" and lit_want.kind == "list" then
     -- each element is checked against the element type, so a wrong one is reported where
     -- it is. With every element fitting, the literal has its own type, which a generic
     -- call works its variables out from; after an error it has the expected type, so the
     -- whole literal isn't reported again.
-    local elem = { type = want.type.elem, arg = not want.whole and want.arg or nil }
-    local et, ok = nil, true
-    for i, it in ipairs(node.items) do
-      local it_t = self:check_against(it, env, elem, "element " .. i)
-      ok = ok and fits(it_t, elem.type)
-      et = et and join(et, it_t) or it_t
-    end
+    local types, ok = self:check_parts(node.items, env, want,
+      function() return lit_want.elem end, function(i) return "element " .. i end)
+    local et
+    for _, it_t in ipairs(types) do et = et and join(et, it_t) or it_t end
     t = ok and list_of(et or ANY) or want.type
-  elseif k == "lambda" and want.type.kind == "fun" and #node.params == #want.type.params then
-    -- the lambda's parameters take the expected function type's parameter types
-    local s, params = self:lambda_scope(node, env, want.type.params)
-    local rt
-    if branch then
-      rt = self:check_against(node.body, s, { type = want.type.ret, whole = want.type, arg = want.arg }, branch)
-    else
-      rt = self:synth(node.body, s)
+  elseif k == "table" and #node.fields > 0 and lit_want.kind == "record" then
+    -- the same for a record literal's fields that the record type names; a missing field
+    -- is left to the caller's check of the whole record
+    local types, ok = self:check_parts(node.fields, env, want,
+      function(_, key) return lit_want.fields[key] end, function(_, key) return "field '" .. key .. "'" end)
+    local order, seen = {}, {}
+    for _, f in ipairs(node.fields) do
+      if not seen[f.key] then seen[f.key] = true; order[#order + 1] = f.key end
     end
+    t = ok and record_of(order, types) or want.type
+  elseif k == "lambda" and want.type.kind == "fun" and #node.params == #want.type.params then
+    -- the lambda's parameters take the expected function type's parameter types, and its
+    -- body is checked against the return type (outside a branch, only the parts of a
+    -- literal it returns report errors; the caller checks the whole function)
+    local s, params = self:lambda_scope(node, env, want.type.params)
+    local rt = self:check_against(node.body, s, { type = want.type.ret, whole = want.type, arg = want.arg,
+      expect = want.expect or (want.arg and "expected ") or nil }, branch)
     t = { kind = "fun", params = params, ret = rt }
   else
     if k == "construct" then
@@ -925,7 +982,7 @@ function Checker:check_against(node, env, want, branch)
       t = self:synth(node, env)
     end
     if branch and not fits(t, want.type) then
-      local expected = want.arg and ("argument " .. want.arg .. " expects ") or "declared "
+      local expected = want.arg and ("argument " .. want.arg .. " expects ") or want.expect or "declared "
       local verb = want.whole and " returns " or " is "
       self:err(branch .. verb .. tyname(t) .. ", " .. expected .. tyname(want.whole or want.type), node)
     end
