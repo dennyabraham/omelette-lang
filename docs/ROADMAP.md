@@ -5,7 +5,7 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-12-16 — constructors are function values._
+_Last updated: 2026-12-27 — checker fixes._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -17,15 +17,6 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 - **Sum-type checker depth** — **Rust-strict guards** (a guarded-only constructor is
   non-exhaustive), **redundant / unreachable-arm warnings**, and a **`warning` severity** in
   the diagnostic model (today diagnostics are errors-only). _Source: sum-types designs._
-
-- **Pattern-matching extras (remainder)** — _Value: Medium · Effort: Low._ Negative-literal
-  patterns shipped; these are the rest:
-  - **Or-patterns** — `| Circle _ | Square _ ->`, `| 0 | 1 ->`. Cycle 1 = test-only
-    (alternatives bind no variables).
-  - **As-patterns** — `[a, b] as whole`, `Some(v) as opt` (`pattern as name`, ML-style).
-  - Lower priority: record **key-presence testing** (absent fields bind `nil` by design),
-    **non-linear/hygiene** (`[a, a]` is last-wins), and delimiting a **greedy nested
-    `match`/`if` arm** without parentheses. _Source: 2026-08-02 pattern-matching reviews._
 
 - **LuaRocks: verify** — releases publish to LuaRocks on each version tag; what remains:
   - **End-to-end verification** — exercise the rockspec's command build via a real `luarocks
@@ -40,7 +31,7 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
     every `.egg` file in the repository with no ERROR nodes.
   - Queries: `highlights.scm` and a Lua injection for `lua "..."`.
   - omelette.nvim ships the queries and registers the parser.
-  - After optional typing cycle 2 and or/as-patterns, which add syntax.
+  - After optional typing cycle 2, which adds syntax.
 
 - **Site follow-ups** — tune the inherited **dark mode** to the OKLCH accents; a fuller
   **visual identity** (logo / favicon). _Source: docs-prose-tufte spec._
@@ -72,6 +63,14 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
   is stable) and a **performance / benchmark harness** (codegen quality vs. hand-written Lua).
 - **Descending ranges / custom step** — `[5 to 1]` is *empty*, not descending; no
   `[a, b .. c]` step form. _Source: range spec._
+- **Pattern-matching extras (remainder)** — Negative-literal patterns shipped; these are
+  the rest:
+  - **Or-patterns** — `| Circle _ | Square _ ->`, `| 0 | 1 ->`. Cycle 1 = test-only
+    (alternatives bind no variables).
+  - **As-patterns** — `[a, b] as whole`, `Some(v) as opt` (`pattern as name`, ML-style).
+  - Lower priority: record **key-presence testing** (absent fields bind `nil` by design),
+    **non-linear/hygiene** (`[a, a]` is last-wins), and delimiting a **greedy nested
+    `match`/`if` arm** without parentheses. _Source: 2026-08-02 pattern-matching reviews._
 
 ---
 
