@@ -21,6 +21,9 @@ end
 -- arguments, and is nil for a type without variables.
 local function sum_of(name, args) return { kind = "sum", name = name, args = args } end
 
+-- the type names a `type` declaration can't take
+local BUILTIN = { number = true, string = true, boolean = true, ["nil"] = true, any = true }
+
 -- sums holds the sum types declared in the file, by name
 local function name_type(n, sums)
   if n == "number" then return NUMBER end
@@ -510,8 +513,20 @@ function Checker:build_registry(program)
   self.types = {}
   self.ctor_owner = {}
   self.type_decls = {}
+  -- the first declaration of a name wins; a built-in name or a repeat is reported and
+  -- skipped, constructors and all
+  local skip = {}
   for _, node in ipairs(program.stmts) do
     if node.kind == "type_decl" then
+      if BUILTIN[node.name] then
+        self:err("'" .. node.name .. "' is a built-in type", node.name_tok)
+        skip[node] = true
+      elseif self.types[node.name] then
+        self:err("type '" .. node.name .. "' declared twice", node.name_tok)
+        skip[node] = true
+      end
+    end
+    if node.kind == "type_decl" and not skip[node] then
       -- a generic type's own variables, one per name in its header
       local params, by_name
       if node.params then
@@ -523,7 +538,7 @@ function Checker:build_registry(program)
     end
   end
   for _, node in ipairs(program.stmts) do
-    if node.kind == "type_decl" then
+    if node.kind == "type_decl" and not skip[node] then
       local entry = self.types[node.name]
       local param_of = entry.param_of or {}
       local function tvars(n) return param_of[n] end
