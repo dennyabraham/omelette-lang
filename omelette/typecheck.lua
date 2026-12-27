@@ -344,24 +344,24 @@ end
 -- Declares the pattern's variables, matching the pattern against `ty`, the matched
 -- value's type (any by default). A variable binds `ty`; an array pattern's elements match
 -- a list's element type; a record pattern's fields match a record type's fields, and a
--- field the type doesn't have is reported at `at`; a constructor pattern's fields match
--- their declared types, and a pattern on another type is reported at `at`. Anything else
--- binds any below it.
-function Checker:declare_pattern(pat, env, ty, at)
+-- field the type doesn't have is reported at the field's name; a constructor pattern's
+-- fields match their declared types, and a pattern on another type is reported at the
+-- pattern. Anything else binds any below it.
+function Checker:declare_pattern(pat, env, ty)
   ty = ty or ANY
   local k = pat.kind
   if k == "var" then
     self:declare(env, pat.name, ty, self:decl(pat.name, "variable", pat, pat))
   elseif k == "array_pat" then
-    for _, p in ipairs(pat.elems) do self:declare_pattern(p, env, elem_type(ty), at) end
+    for _, p in ipairs(pat.elems) do self:declare_pattern(p, env, elem_type(ty)) end
   elseif k == "record_pat" then
     for _, f in ipairs(pat.fields) do
       local ft = ANY
       if ty.kind == "record" then
         ft = ty.fields[f.key]
-        if not ft then self:err(tyname(ty) .. " has no field '" .. f.key .. "'", at); ft = ANY end
+        if not ft then self:err(tyname(ty) .. " has no field '" .. f.key .. "'", f.key_tok); ft = ANY end
       end
-      self:declare_pattern(f.pat, env, ft, at)
+      self:declare_pattern(f.pat, env, ft)
     end
   elseif k == "ctor_pat" then
     -- an arm that matches holds this constructor, so its fields have their declared types,
@@ -370,7 +370,9 @@ function Checker:declare_pattern(pat, env, ty, at)
     local owner = self.ctor_owner[pat.tag]
     local typed = owner and (ty.kind == "any" or (ty.kind == "sum" and ty.name == owner.type))
     if owner and not typed and ty.kind ~= "nullable" then
-      self:err("constructor pattern '" .. pat.tag .. "' expects " .. owner.type .. ", got " .. tyname(ty), at)
+      -- a generic type prints with its declared variables, as in `Rec('a)`
+      local want = sum_of(owner.type, self.types[owner.type].params)
+      self:err("constructor pattern '" .. pat.tag .. "' expects " .. tyname(want) .. ", got " .. tyname(ty), pat)
     end
     local owned, subst = {}, {}
     if typed then
@@ -383,11 +385,11 @@ function Checker:declare_pattern(pat, env, ty, at)
     if pat.positional then
       local by_position = typed and owner.positional and #pat.args == owner.arity
       for i, p in ipairs(pat.args) do
-        self:declare_pattern(p, env, by_position and field_type(owner.arg_types[i]) or ANY, at)
+        self:declare_pattern(p, env, by_position and field_type(owner.arg_types[i]) or ANY)
       end
     else
       local by_name = typed and owner.field_types or {}
-      for _, f in ipairs(pat.fields) do self:declare_pattern(f.pat, env, field_type(by_name[f.key]), at) end
+      for _, f in ipairs(pat.fields) do self:declare_pattern(f.pat, env, field_type(by_name[f.key])) end
     end
   else
     local vars = {}; collect_pattern_vars(pat, vars)
@@ -600,8 +602,8 @@ function Checker:build_registry(program)
 end
 
 -- validate constructor patterns anywhere in a pattern tree (declared tag → fields must be a
--- subset of the declared fields). `at` is the enclosing match node (patterns carry no line/col).
-function Checker:validate_pattern(pat, at)
+-- subset of the declared fields). Errors are reported at the pattern they're about.
+function Checker:validate_pattern(pat)
   local k = pat.kind
   if k == "ctor_pat" then
     local owner = self.ctor_owner[pat.tag]
@@ -609,32 +611,32 @@ function Checker:validate_pattern(pat, at)
     if pat.positional then
       if owner then
         if not owner.positional then
-          self:err("constructor '" .. pat.tag .. "' takes named fields, not positional arguments", at)
+          self:err("constructor '" .. pat.tag .. "' takes named fields, not positional arguments", pat)
         elseif #pat.args ~= owner.arity then
           self:err("constructor '" .. pat.tag .. "' expects " .. owner.arity
-            .. " argument" .. (owner.arity == 1 and "" or "s") .. ", got " .. #pat.args, at)
+            .. " argument" .. (owner.arity == 1 and "" or "s") .. ", got " .. #pat.args, pat)
         end
       end
-      for _, p in ipairs(pat.args) do self:validate_pattern(p, at) end
+      for _, p in ipairs(pat.args) do self:validate_pattern(p) end
     else
       if owner then
         if owner.positional then
-          self:err("constructor '" .. pat.tag .. "' takes positional arguments, not named fields", at)
+          self:err("constructor '" .. pat.tag .. "' takes positional arguments, not named fields", pat)
         else
           for _, f in ipairs(pat.fields) do
             if not owner.fieldset[f.key] then
               self:err("unknown field '" .. f.key .. "' in pattern for constructor '" .. pat.tag
-                .. "' (fields: " .. table.concat(owner.fields, ", ") .. ")", at)
+                .. "' (fields: " .. table.concat(owner.fields, ", ") .. ")", f.key_tok)
             end
           end
         end
       end
-      for _, f in ipairs(pat.fields) do self:validate_pattern(f.pat, at) end
+      for _, f in ipairs(pat.fields) do self:validate_pattern(f.pat) end
     end
   elseif k == "array_pat" then
-    for _, p in ipairs(pat.elems) do self:validate_pattern(p, at) end
+    for _, p in ipairs(pat.elems) do self:validate_pattern(p) end
   elseif k == "record_pat" then
-    for _, f in ipairs(pat.fields) do self:validate_pattern(f.pat, at) end
+    for _, f in ipairs(pat.fields) do self:validate_pattern(f.pat) end
   end
 end
 
@@ -869,9 +871,9 @@ end
 
 -- The scope a match arm's body runs in, after the arm's pattern and guard are checked.
 function Checker:enter_case(c, node, env, subject_t)
-  self:validate_pattern(c.pattern, node)
+  self:validate_pattern(c.pattern)
   local s = scope(env)
-  self:declare_pattern(c.pattern, s, subject_t, node)
+  self:declare_pattern(c.pattern, s, subject_t)
   if c.guard then self:synth(c.guard, s) end
   return s
 end
@@ -1129,7 +1131,11 @@ function Checker:synth_call(fnnode, args, callnode, env)
       argtypes[i] = self:check_against(a, env, { type = want, arg = i })
       if fits(argtypes[i], want) then match_type(ft.params[i], argtypes[i], subst, owned)
       else
-        self:err("argument " .. i .. " expects " .. tyname(want) .. ", got " .. tyname(argtypes[i]), a)
+        -- the message fills only the variables an argument has set, and names the rest
+        local set = {}
+        for v in pairs(subst) do set[v] = true end
+        self:err("argument " .. i .. " expects " .. tyname(fill(ft.params[i], subst, set))
+          .. ", got " .. tyname(argtypes[i]), a)
       end
     else argtypes[i] = self:synth(a, env) end
   end
@@ -1163,7 +1169,7 @@ function Checker:check_binding(node, env)
   if node.pattern then
     -- destructuring let: the pattern's names take their types from the value's
     local vt = self:not_nil_collection(self:synth(node.value, env), "pattern", node.value)
-    self:declare_pattern(node.pattern, env, vt, node)
+    self:declare_pattern(node.pattern, env, vt)
     return
   end
   if node.param_types then for _, t in pairs(node.param_types) do self:bind_annotation(t) end end
