@@ -312,12 +312,17 @@ local Checker = {}
 Checker.__index = Checker
 local function new_checker()
   return setmetatable({ diags = {}, binding_of = {}, type_of = {}, decl_at = {}, sig_memo = {},
-    wrong_type = {} }, Checker)
+    wrong_type = {}, arms_checked = {} }, Checker)
 end
 function Checker:err(msg, node)
   -- type nodes carry only start_line/start_col
   self.diags[#self.diags + 1] = errors.new(msg, node.line or node.start_line or 1,
     node.col or node.start_col or 1, nil, node.end_line, node.end_col)
+end
+
+function Checker:warn(msg, node)
+  self:err(msg, node)
+  self.diags[#self.diags].severity = "warning"
 end
 
 -- The declaration record for a name declared by `at` (a token, or a pattern `var` node),
@@ -683,6 +688,189 @@ function Checker:check_exhaustive(node)
   end
 end
 
+-- A pattern in source form, as in `S(_)`, `R { a, b: 1 }` or `[a, b]`; a field bound to a
+-- variable of its own name prints as the bare name.
+local function pattern_text(p)
+  local k = p.kind
+  if k == "wildcard" then return "_" end
+  if k == "var" then return p.name end
+  if k == "lit" then
+    if p.lit_kind == "string" then return '"' .. p.value:gsub('[\\"]', "\\%0") .. '"' end
+    if p.lit_kind == "nil" then return "nil" end
+    return tostring(p.value)
+  end
+  local function fields(fs)
+    local out = {}
+    for i, f in ipairs(fs) do
+      out[i] = (f.pat.kind == "var" and f.pat.name == f.key) and f.key
+        or f.key .. ": " .. pattern_text(f.pat)
+    end
+    return "{ " .. table.concat(out, ", ") .. " }"
+  end
+  if k == "array_pat" then
+    local out = {}
+    for i, e in ipairs(p.elems) do out[i] = pattern_text(e) end
+    return "[" .. table.concat(out, ", ") .. "]"
+  end
+  if k == "record_pat" then return fields(p.fields) end
+  if p.positional then
+    local out = {}
+    for i, a in ipairs(p.args) do out[i] = pattern_text(a) end
+    return p.tag .. "(" .. table.concat(out, ", ") .. ")"
+  end
+  if #p.fields == 0 then return p.tag end
+  return p.tag .. " " .. fields(p.fields)
+end
+
+-- Unreachable arms, by the usefulness check of Maranget's "Warnings for pattern matching":
+-- an arm is unreachable when the unguarded arms before it already match every value its
+-- pattern matches. A row is a list of patterns; a head is a pattern's constructor.
+
+local WILD = { kind = "wildcard" }
+local function is_wild(p) return p.kind == "wildcard" or p.kind == "var" end
+
+-- A pattern up to its variables' names, for comparing opaque patterns.
+local function shape_key(p)
+  if is_wild(p) then return "_" end
+  local k = p.kind
+  if k == "lit" then return "lit:" .. p.lit_kind .. ":" .. tostring(p.value) end
+  local parts = {}
+  if k == "array_pat" then
+    for i, e in ipairs(p.elems) do parts[i] = shape_key(e) end
+    return "[" .. table.concat(parts, ",") .. "]"
+  end
+  if k == "record_pat" or not p.positional then
+    for i, f in ipairs(p.fields) do parts[i] = f.key .. "=" .. shape_key(f.pat) end
+    return (p.tag or "") .. "{" .. table.concat(parts, ",") .. "}"
+  end
+  for i, a in ipairs(p.args) do parts[i] = shape_key(a) end
+  return p.tag .. "(" .. table.concat(parts, ",") .. ")"
+end
+
+-- A pattern's head, { tag, args }: a declared constructor with its arguments in declared
+-- order (a named field left out is `_`), `true` or `false`, a literal value, or an opaque
+-- pattern (a list, tuple or record pattern, or an undeclared constructor) as its shape.
+function Checker:head(p)
+  local k = p.kind
+  if k == "lit" then
+    if p.lit_kind == "bool" then return { tag = tostring(p.value), args = {} } end
+    return { tag = shape_key(p), args = {} }
+  end
+  local owner = k == "ctor_pat" and self.ctor_owner[p.tag]
+  if not owner or self.wrong_type[p] then return { tag = "opaque:" .. shape_key(p), args = {} } end
+  local args = {}
+  if owner.positional then
+    for i = 1, owner.arity or 0 do args[i] = p.positional and p.args[i] or WILD end
+  else
+    local by_key = {}
+    for _, f in ipairs(p.fields or {}) do by_key[f.key] = f.pat end
+    for i, name in ipairs(owner.fields) do
+      args[i] = (p.positional and p.args[i]) or by_key[name] or WILD
+    end
+  end
+  return { tag = p.tag, args = args }
+end
+
+-- The arity of a constructor tag that a complete set names.
+function Checker:arity(tag)
+  if tag == "true" or tag == "false" then return 0 end
+  local owner = self.ctor_owner[tag]
+  return owner.positional and (owner.arity or 0) or #owner.fields
+end
+
+-- The rows that match a value with head `tag`, with that head's arguments in front.
+function Checker:specialize(rows, tag, arity)
+  local out = {}
+  for _, row in ipairs(rows) do
+    local first, rest = row[1], {}
+    for i = 2, #row do rest[#rest + 1] = row[i] end
+    local front
+    if is_wild(first) then
+      front = {}
+      for i = 1, arity do front[i] = WILD end
+    else
+      local h = self:head(first)
+      if h.tag == tag then front = h.args end
+    end
+    if front then
+      local r = {}
+      for _, x in ipairs(front) do r[#r + 1] = x end
+      for _, x in ipairs(rest) do r[#r + 1] = x end
+      out[#out + 1] = r
+    end
+  end
+  return out
+end
+
+-- The tags of a complete set the first column's heads cover, or nil: every constructor of
+-- the declared sum type the first constructor belongs to, or both `true` and `false`.
+function Checker:complete_set(rows)
+  local seen, owner = {}, nil
+  for _, row in ipairs(rows) do
+    if not is_wild(row[1]) then
+      local tag = self:head(row[1]).tag
+      seen[tag] = true
+      if not owner and self.ctor_owner[tag] then owner = self.ctor_owner[tag].type end
+    end
+  end
+  if seen["true"] and seen["false"] then return { "true", "false" } end
+  if not owner then return nil end
+  for _, ctor in ipairs(self.types[owner].ctors) do
+    if not seen[ctor] then return nil end
+  end
+  return self.types[owner].ctors
+end
+
+-- Whether a value matching row q could fail to match every row in `rows`.
+function Checker:useful(rows, q)
+  if #q == 0 then return #rows == 0 end
+  local rest = {}
+  for i = 2, #q do rest[#rest + 1] = q[i] end
+  local function with_front(front)
+    local r = {}
+    for _, x in ipairs(front) do r[#r + 1] = x end
+    for _, x in ipairs(rest) do r[#r + 1] = x end
+    return r
+  end
+  if not is_wild(q[1]) then
+    local h = self:head(q[1])
+    return self:useful(self:specialize(rows, h.tag, #h.args), with_front(h.args))
+  end
+  local tags = self:complete_set(rows)
+  if tags then
+    for _, tag in ipairs(tags) do
+      local arity = self:arity(tag)
+      local front = {}
+      for i = 1, arity do front[i] = WILD end
+      if self:useful(self:specialize(rows, tag, arity), with_front(front)) then return true end
+    end
+    return false
+  end
+  local default = {}
+  for _, row in ipairs(rows) do
+    if is_wild(row[1]) then
+      local r = {}
+      for i = 2, #row do r[#r + 1] = row[i] end
+      default[#default + 1] = r
+    end
+  end
+  return self:useful(default, rest)
+end
+
+-- Warns about each arm the unguarded arms above it already cover. A match can be checked
+-- twice (from synth and from check_against); it's warned about once.
+function Checker:check_arms(node)
+  if self.arms_checked[node] then return end
+  self.arms_checked[node] = true
+  local rows = {}
+  for _, c in ipairs(node.cases) do
+    if not self:useful(rows, { c.pattern }) then
+      self:warn("unreachable arm: earlier arms already match " .. pattern_text(c.pattern), c.pattern)
+    end
+    if not c.guard then rows[#rows + 1] = { c.pattern } end
+  end
+end
+
 function Checker:synth(node, env)
   local t = self:synth_node(node, env)
   self.type_of[node] = t
@@ -794,6 +982,7 @@ function Checker:synth_node(node, env)
       ty = ty and join(ty, bt) or bt
     end)
     self:check_exhaustive(node)
+    self:check_arms(node)
     return ty or ANY
   end
   if k == "block" then
@@ -953,6 +1142,7 @@ function Checker:check_against(node, env, want, branch)
   elseif k == "match" then
     self:each_arm(node, env, function(c, s) self:check_against(c.body, s, inner, "match arm") end)
     self:check_exhaustive(node)
+    self:check_arms(node)
     t = want.type
   elseif k == "block" then
     local s = scope(env)
