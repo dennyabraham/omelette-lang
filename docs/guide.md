@@ -411,6 +411,31 @@ let area s = match s with | Circle { radius } -> radius
 non-exhaustive match on 'Shape': missing Origin
 ```
 
+An arm with a `when` guard doesn't cover its constructor, because the guard can be
+false. Add an unguarded arm for it, such as `| Circle { radius } -> 0` or `| _ -> 0`:
+
+```egg
+type Shape = | Circle { radius } | Origin
+let area s = match s with | Circle { radius } when radius > 0 -> radius | Origin -> 0
+```
+```error
+non-exhaustive match on 'Shape': missing Circle (only guarded arms)
+```
+
+An arm that the arms above it already cover can never run, and the checker warns
+about it:
+
+```egg
+type Shape = | Circle { radius } | Origin
+let area s = match s with | Circle { radius } -> radius | Origin -> 0 | _ -> 1
+```
+```warning
+unreachable arm: earlier arms already match _
+```
+
+A warning doesn't stop `build` or `run`. `omelette check --fail-on-warnings` exits
+with an error when there is one.
+
 ## Standard library tour
 
 `require` loads a stdlib module by dotted path. `std.list`, `std.string`, and

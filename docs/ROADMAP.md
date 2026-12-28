@@ -5,7 +5,7 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-12-27 — checker fixes._
+_Last updated: 2026-12-28 — match checking._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -13,10 +13,6 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 ---
 
 ## Soon — types, checker, patterns, distribution
-
-- **Sum-type checker depth** — **Rust-strict guards** (a guarded-only constructor is
-  non-exhaustive), **redundant / unreachable-arm warnings**, and a **`warning` severity** in
-  the diagnostic model (today diagnostics are errors-only). _Source: sum-types designs._
 
 - **LuaRocks: verify** — releases publish to LuaRocks on each version tag; what remains:
   - **End-to-end verification** — exercise the rockspec's command build via a real `luarocks
@@ -63,6 +59,9 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
   is stable) and a **performance / benchmark harness** (codegen quality vs. hand-written Lua).
 - **Descending ranges / custom step** — `[5 to 1]` is *empty*, not descending; no
   `[a, b .. c]` step form. _Source: range spec._
+- **Nested exhaustiveness** — exhaustiveness over nested patterns, with messages such as
+  `missing S(S(_))`, using the usefulness check behind unreachable-arm warnings.
+  _Source: match-checking spec._
 - **Pattern-matching extras (remainder)** — Negative-literal patterns shipped; these are
   the rest:
   - **Or-patterns** — `| Circle _ | Square _ ->`, `| 0 | 1 ->`. Cycle 1 = test-only
