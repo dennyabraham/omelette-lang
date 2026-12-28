@@ -4,7 +4,7 @@ local M = {}
 local function trim(s) return (s:gsub("^%s*(.-)%s*$", "%1")) end
 
 -- extract fenced code blocks; pair an `egg` block with an immediately-following
--- `output`/`error` fence, else it is smoke.
+-- `output`/`error`/`warning` fence, else it is smoke.
 function M.extract(md)
   local lines = {}
   for line in (md .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
@@ -30,7 +30,7 @@ function M.extract(md)
     local f = fences[j]
     if f.info == "egg" then
       local nxt = fences[j + 1]
-      if nxt and (nxt.info == "output" or nxt.info == "error") then
+      if nxt and (nxt.info == "output" or nxt.info == "error" or nxt.info == "warning") then
         blocks[#blocks + 1] = { code = f.code, mode = nxt.info, expect = nxt.code, line = f.line }
         j = j + 2
       else
@@ -60,6 +60,13 @@ local function eval_capturing(code)
 end
 
 function M.run_block(block)
+  if block.mode == "warning" then
+    local diags, err = compiler.check(block.code)
+    for _, d in ipairs(err and {} or diags) do
+      if d.severity == "warning" and d.message:find(block.expect, 1, true) then return true end
+    end
+    return false, "line " .. tostring(block.line) .. ": no warning contained '" .. block.expect .. "'"
+  end
   if block.mode == "error" then
     local diags, err = compiler.check(block.code)
     if err then
