@@ -47,7 +47,7 @@ h.describe("pattern errors at the pattern (#67)", function()
     h.eq(located(src), { { "constructor pattern 'A' expects A, got B", span(src, "A(n)") } })
   end)
   h.it("reports a constructor pattern's arity at the constructor pattern", function()
-    local src = "type T = A(x)\nlet f v = match v with\n  | A(a, b) -> 1\n  | _ -> 0"
+    local src = "type T = A(x)\nlet f v = match v with\n  | A(a, b) -> 1"
     h.eq(located(src), { { "constructor 'A' expects 1 argument, got 2", span(src, "A(a, b)") } })
   end)
   h.it("reports at the innermost pattern of a nested one", function()
@@ -58,7 +58,7 @@ h.describe("pattern errors at the pattern (#67)", function()
     })
   end)
   h.it("reports an unknown named field at its name", function()
-    local src = "type N = Named { n }\nlet f v = match v with\n  | Named { n, bad } -> 1\n  | _ -> 0"
+    local src = "type N = Named { n }\nlet f v = match v with\n  | Named { n, bad } -> 1"
     h.eq(located(src), {
       { "unknown field 'bad' in pattern for constructor 'Named' (fields: n)", span(src, "bad") },
     })
