@@ -51,7 +51,7 @@
     "local d, err = require('omelette.compiler').check(__src)",
     "if err then __out = '[error] '..tostring(err.message)",
     "elseif #d == 0 then __out = 'No type errors.'",
-    "else local t={} for i,x in ipairs(d) do t[i]=x.message end __out = table.concat(t, '\\n') end",
+    "else local t={} for i,x in ipairs(d) do t[i]=(x.severity == 'warning' and 'warning: ' or '')..x.message end __out = table.concat(t, '\\n') end",
   ].join("\n");
 
   document.getElementById("run").onclick = function () { drive(RUN); };

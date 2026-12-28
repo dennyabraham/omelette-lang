@@ -47,6 +47,8 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - A long-running `omelette lsp` picks up edits to `std/*.egg` on the next check. It used to keep the stdlib types it first read until it restarted (#79).
 - **Breaking:** in a `match` on a sum type, a constructor matched only by arms with a `when` guard counts as missing. `match o with | S(v) when v > 0 -> 1 | N -> 0` reports `non-exhaustive match on 'O': missing S (only guarded arms)`. It used to pass `omelette check` and fail at run time with `match: no matching case` when the guard was false. Add an unguarded arm, such as `| S(_) -> …` or `| _ -> …`.
 - `omelette check` warns about a `match` arm that the unguarded arms above it already cover, judged together and through nested patterns. In `match o with | S(N) -> 1 | S(S(_)) -> 2 | S(_) -> 3 | N -> 0`, the third arm reports `unreachable arm: earlier arms already match S(_)`. A sum type's constructors, and `true` with `false`, cover a later `_`. List, tuple and record patterns are only flagged after a catch-all or when they repeat an earlier pattern.
+- Diagnostics have a severity, error or warning. A warning prints as `warning: … (line, col)`, and the LSP sends it with severity 2. Warnings don't stop `build` or `run`, which print them to stderr and carry on. `omelette check` exits 0 when it finds only warnings, ending with `no type errors, 1 warning`.
+- `omelette check --fail-on-warnings` exits 1 when there are warnings.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

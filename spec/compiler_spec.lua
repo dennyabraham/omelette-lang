@@ -1,6 +1,30 @@
 local h = require("spec.support.harness")
 local compiler = require("omelette.compiler")
 
+local function read(path)
+  local fh = assert(io.open(path, "r"))
+  local s = fh:read("*a"); fh:close()
+  return s
+end
+
+h.describe("compiler: warnings", function()
+  h.it("compiles past a warning and returns it third", function()
+    local lua, err, warnings = compiler.compile(read("spec/fixtures/one_warning.egg"), { check = true })
+    h.truthy(lua); h.eq(err, nil)
+    h.eq(#warnings, 1)
+    h.eq(warnings[1].severity, "warning")
+  end)
+  h.it("returns no warnings when checking is off", function()
+    local lua, _, warnings = compiler.compile(read("spec/fixtures/one_warning.egg"))
+    h.truthy(lua); h.eq(warnings, {})
+  end)
+  h.it("stops at the first error, not at a warning before it", function()
+    local lua, err = compiler.compile(read("spec/fixtures/warning_and_error.egg"), { check = true })
+    h.eq(lua, nil)
+    h.eq(err.message, "'n' is declared number but assigned string")
+  end)
+end)
+
 h.describe("compiler", function()
   h.it("compiles source to lua text", function()
     local lua, err = compiler.compile("pub let add x y = x + y")

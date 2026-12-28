@@ -57,7 +57,7 @@ function Server:update(uri, text)
     out[#out + 1] = {
       range = { start = doc.pos:to_lsp(d.line, d.col),
                 ["end"] = doc.pos:to_lsp(d.end_line or d.line, d.end_col or d.col + 1) },
-      severity = 1, source = "omelette", message = d.message,
+      severity = d.severity == "warning" and 2 or 1, source = "omelette", message = d.message,
     }
   end
   self.send({ jsonrpc = "2.0", method = "textDocument/publishDiagnostics",

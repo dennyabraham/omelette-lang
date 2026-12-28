@@ -11,13 +11,18 @@ function M.check(source)
   return diags, nil
 end
 
+-- The Lua for `source`, nil, and the checker's warnings (empty when opts.check is off);
+-- or nil and the first error.
 function M.compile(source, opts)
   local program, perr = parser.parse(source, opts)
   if not program then return nil, perr end
+  local warnings = {}
   if opts and opts.check then
     local typecheck = require("omelette.typecheck")
-    local diags = typecheck.check(program)
-    if #diags > 0 then return nil, diags[1] end
+    for _, d in ipairs(typecheck.check(program)) do
+      if d.severity ~= "warning" then return nil, d end
+      warnings[#warnings + 1] = d
+    end
   end
   local resolver = require("omelette.resolver")
   program = resolver.resolve(program)
@@ -26,7 +31,7 @@ function M.compile(source, opts)
     local errors = require("omelette.errors")
     return nil, errors.new("codegen failed: " .. tostring(lua), 1, 1)
   end
-  return lua, nil
+  return lua, nil, warnings
 end
 
 function M.eval(source, name, opts)

@@ -18,7 +18,8 @@ function M.new(message, line, col, source, end_line, end_col)
 end
 
 function M.render(d)
-  local out = string.format("error: %s (line %d, col %d)", d.message, d.line, d.col)
+  local out = string.format("%s: %s (line %d, col %d)", d.severity == "warning" and "warning" or "error",
+    d.message, d.line, d.col)
   if d.snippet then
     out = out .. "\n  " .. d.snippet .. "\n  " .. string.rep(" ", (d.col or 1) - 1) .. "^"
   end
