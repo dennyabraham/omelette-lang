@@ -1,0 +1,6 @@
+type O = S(v) | N
+let f (o: O) = match o with
+  | S(_) -> 1
+  | N -> 0
+  | _ -> 2
+let n: number = "s"

@@ -66,6 +66,16 @@ h.describe("lsp server", function()
     h.eq(d.severity, 1)
     h.eq(d.source, "omelette")
   end)
+  h.it("publishes a warning with severity 2 and an error with severity 1", function()
+    local s, sent = start({ "utf-8" })
+    open(s, "type O = S(v) | N\nlet f (o: O) = match o with | S(_) -> 1 | N -> 0 | _ -> 2\nlet n: number = \"s\"")
+    local d = last(sent, "textDocument/publishDiagnostics").params.diagnostics
+    local by = {}
+    for _, x in ipairs(d) do by[x.severity] = x.message end
+    h.eq(#d, 2)
+    h.eq(by[2], "unreachable arm: earlier arms already match _")
+    h.eq(by[1], "'n' is declared number but assigned string")
+  end)
   h.it("gives a stray emoji one diagnostic two UTF-16 units wide", function()
     local s, sent = start()
     open(s, "let x = 1 \240\159\152\128 + 1")

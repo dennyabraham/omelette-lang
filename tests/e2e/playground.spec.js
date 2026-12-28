@@ -45,6 +45,12 @@ test("Check: a non-exhaustive match is reported", async ({ page }) => {
   await expect(page.locator("#output")).toContainText("missing");
 });
 
+test("Check: an unreachable arm is reported as a warning", async ({ page }) => {
+  await editAndClick(page,
+    "type T = | A { v } | B\nlet f t = match t with | _ -> 0 | B -> 1", "#check");
+  await expect(page.locator("#output")).toContainText("warning: unreachable arm: earlier arms already match B");
+});
+
 test("Run: a runtime error is caught gracefully", async ({ page }) => {
   await editAndClick(page, "print(nope + 1)", "#run");
   await expect(page.locator("#output")).toContainText("[error]");
