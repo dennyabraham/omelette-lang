@@ -109,4 +109,20 @@ h.describe("typed stdlib: requires", function()
     package.loaded["omelette.stdsrc"] = saved
     assert(ok, err)
   end)
+  h.it("reads std/*.egg again on each check, for an editor that keeps running", function()
+    local real_open, text = io.open, "pub let first (n: number): number = n"
+    io.open = function(path, mode)
+      if path:match("std/list%.egg$") then
+        return { read = function() return text end, close = function() end }
+      end
+      return real_open(path, mode)
+    end
+    local ok, err = pcall(function()
+      h.eq(type_of(L, "list.first"), "(number) -> number")
+      text = "pub let second (s: string): string = s"
+      h.eq(type_of(L, "list.second"), "(string) -> string")
+    end)
+    io.open = real_open
+    assert(ok, err)
+  end)
 end)
