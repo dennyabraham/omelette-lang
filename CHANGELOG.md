@@ -43,6 +43,8 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - Errors in a pattern are reported at the pattern: a missing record field at the field's name, and a wrong or wrong-arity constructor pattern at that pattern. They used to be reported at the whole `match` or destructuring `let`, so several arms' errors shared one position. A constructor pattern of another type, such as `| A { n } ->` on a `B`, is reported once, as `constructor pattern 'A' expects A, got B`; it used to also report its shape, such as `takes positional arguments, not named fields` (#67).
 - A constructor pattern on a value of another type prints a generic expected type with its variables: `constructor pattern 'Rec' expects Rec('a), got Option(number)`. It used to print `Rec` (#76).
 - An argument error prints a type variable no argument has set by its name: `mp([1], fn a b -> a)`, with `mp (xs: ['a]) (f: ('a) -> 'b)`, reports `argument 2 expects (number) -> 'b, got (any, any) -> any`. It used to print the variable as `any` (#73).
+- LSP hover on a generic function used as a value, such as `id` in `ap(1, id)` or `let w = id`, shows its declared type `id : ('a) -> 'a`, as hover at a call does. It used to show `id : (any) -> any` (#74).
+- A long-running `omelette lsp` picks up edits to `std/*.egg` on the next check. It used to keep the stdlib types it first read until it restarted (#79).
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

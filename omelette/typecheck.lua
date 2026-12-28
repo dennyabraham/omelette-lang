@@ -1269,20 +1269,17 @@ local STD = { ["std.list"] = "list", ["std.string"] = "string", ["std.table"] = 
 -- omelette/; nil inside the single-file binary.
 local ROOT = (debug.getinfo(1, "S").source or ""):match("^@(.-)omelette[/\\]typecheck%.lua$")
 
-local file_text = {}   -- path -> source, or false when unreadable
+-- Read on each call, so a long-running `omelette lsp` sees edits to std/*.egg.
 local function read_std(leaf)
   if not ROOT then return nil end
   local path = ROOT .. "std/" .. leaf .. ".egg"
-  if file_text[path] == nil then
-    local ok, text = pcall(function()
-      local fh = io.open(path, "r")
-      if not fh then return false end
-      local s = fh:read("*a"); fh:close()
-      return s
-    end)
-    file_text[path] = ok and text or false
-  end
-  return file_text[path] or nil
+  local ok, text = pcall(function()
+    local fh = io.open(path, "r")
+    if not fh then return nil end
+    local s = fh:read("*a"); fh:close()
+    return s
+  end)
+  return ok and text or nil
 end
 
 -- A stdlib module's source: from the binary's embedded table, else from std/<leaf>.egg.
@@ -1293,7 +1290,7 @@ local function std_source(modname)
   return read_std(STD[modname])
 end
 
-local std_cache = {}   -- source text -> module type, or false when it failed
+local std_cache = {}   -- modname -> { src = text, type = module type, or false when it failed }
 local loading = false
 -- The type of `require(modname)` for a stdlib module; nil for any other name, or when
 -- the module's types can't be loaded.
@@ -1301,14 +1298,15 @@ function M.std_type(modname)
   if not STD[modname] or loading then return nil end
   local src = std_source(modname)
   if not src then return nil end
-  local key = modname .. "\0" .. src
-  if std_cache[key] == nil then
+  local entry = std_cache[modname]
+  if not entry or entry.src ~= src then
     loading = true
     local ok, t = pcall(M.module_type, src, modname)
     loading = false
-    std_cache[key] = ok and t or false
+    entry = { src = src, type = ok and t or false }
+    std_cache[modname] = entry
   end
-  return std_cache[key] or nil
+  return entry.type or nil
 end
 
 return M

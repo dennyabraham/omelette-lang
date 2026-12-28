@@ -148,6 +148,9 @@ local function hover_text(doc, occ)
     local n = decl.node
     return cap(slice(doc.pos, n.start_line, n.start_col, n.end_line, n.end_col))
   end
+  -- a generic function shows its declared type, also where a use as a value makes its
+  -- variables any
+  if decl.type.vars then return decl.name .. " : " .. format_type(decl.type) end
   -- a use inside a nil check has a narrower type than its declaration
   if occ.type and occ.type.kind ~= "any" and occ.type ~= decl.type then
     return decl.name .. " : " .. format_type(occ.type)
