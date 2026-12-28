@@ -644,16 +644,18 @@ function Checker:validate_pattern(pat)
   end
 end
 
--- match exhaustiveness: only over declared variants; guarded arms count as covered;
--- an unguarded top-level var/wildcard arm is a catch-all.
+-- match exhaustiveness: only over declared variants; only an unguarded arm covers its
+-- constructor; an unguarded top-level var/wildcard arm is a catch-all.
 function Checker:check_exhaustive(node)
-  local tags, seen, has_catchall = {}, {}, false
+  local tags, named, seen, guarded, has_catchall = {}, {}, {}, {}, false
   for _, c in ipairs(node.cases) do
     local pk = c.pattern.kind
     if (pk == "var" or pk == "wildcard") and not c.guard then
       has_catchall = true
     elseif pk == "ctor_pat" then
-      if not seen[c.pattern.tag] then seen[c.pattern.tag] = true; tags[#tags + 1] = c.pattern.tag end
+      local tag = c.pattern.tag
+      if not named[tag] then named[tag] = true; tags[#tags + 1] = tag end
+      if c.guard then guarded[tag] = true else seen[tag] = true end
     end
   end
   if #tags == 0 or has_catchall then return end   -- non-variant match, or covered
@@ -671,7 +673,9 @@ function Checker:check_exhaustive(node)
   end
   local missing = {}
   for _, ctor in ipairs(self.types[owner_type].ctors) do
-    if not seen[ctor] then missing[#missing + 1] = ctor end
+    if not seen[ctor] then
+      missing[#missing + 1] = guarded[ctor] and ctor .. " (only guarded arms)" or ctor
+    end
   end
   if #missing > 0 then
     self:err("non-exhaustive match on '" .. owner_type .. "': missing "

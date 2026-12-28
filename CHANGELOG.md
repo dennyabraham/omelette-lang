@@ -45,6 +45,7 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - An argument error prints a type variable no argument has set by its name: `mp([1], fn a b -> a)`, with `mp (xs: ['a]) (f: ('a) -> 'b)`, reports `argument 2 expects (number) -> 'b, got (any, any) -> any`. It used to print the variable as `any` (#73).
 - LSP hover on a generic function used as a value, such as `id` in `ap(1, id)` or `let w = id`, shows its declared type `id : ('a) -> 'a`, as hover at a call does. It used to show `id : (any) -> any` (#74).
 - A long-running `omelette lsp` picks up edits to `std/*.egg` on the next check. It used to keep the stdlib types it first read until it restarted (#79).
+- **Breaking:** in a `match` on a sum type, a constructor matched only by arms with a `when` guard counts as missing. `match o with | S(v) when v > 0 -> 1 | N -> 0` reports `non-exhaustive match on 'O': missing S (only guarded arms)`. It used to pass `omelette check` and fail at run time with `match: no matching case` when the guard was false. Add an unguarded arm, such as `| S(_) -> …` or `| _ -> …`.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.
