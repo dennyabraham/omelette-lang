@@ -34,7 +34,7 @@ The checker also says nothing about an arm that can never run. The user's rule f
 In the exhaustiveness check (`Checker:check_exhaustive`), only an unguarded arm covers its constructor. A constructor that appears only in guarded arms is missing. The message adds the reason to the existing one:
 
 - `non-exhaustive match on 'O': missing S (only guarded arms)`.
-- With one constructor absent and one guarded only: `non-exhaustive match on 'O': missing N, S (only guarded arms)`, in the type's declaration order.
+- With one constructor guarded only and one absent: `non-exhaustive match on 'O': missing S (only guarded arms), N`. The constructors are listed in the type's declaration order, and the suffix follows each one that has only guarded arms.
 
 An unguarded `_` or variable arm still covers everything. Exhaustiveness stays one level deep: `| S(1) -> …` covers `S`, as today.
 
