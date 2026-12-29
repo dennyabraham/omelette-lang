@@ -5,7 +5,7 @@ The prioritized plan for what's next, and an honest record of what's intentional
 Each cycle's spec `Non-Goals` section remains the authoritative detail; this file is the
 map so nothing gets lost between cycles.
 
-_Last updated: 2026-12-28 — match checking._
+_Last updated: 2026-12-29 — LuaRocks install verified._
 
 Legend: **Value** = user-visible payoff · **Effort** = build size · **Fit** = alignment
 with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
@@ -13,13 +13,6 @@ with Omelette's thesis (a small, optional/erased, *readable-Lua* ML).
 ---
 
 ## Soon — types, checker, patterns, distribution
-
-- **LuaRocks: verify** — releases publish to LuaRocks on each version tag; what remains:
-  - **End-to-end verification** — exercise the rockspec's command build via a real `luarocks
-    build` / `install` in CI (today it's only structurally validated). Confirm the installed
-    `bin/omelette` resolves `omelette.*` / `std.*` on a clean machine (its `package.path` and
-    `#!/usr/bin/env luajit` shebang are repo/luajit-oriented).
-  _Source: 2026-08-24 stdlib-distribution spec._
 
 - **Tree-sitter grammar** — _Value: Medium · Effort: Medium · Fit: Good._ A
   `tree-sitter-omelette` repository, and omelette.nvim highlighting through it:

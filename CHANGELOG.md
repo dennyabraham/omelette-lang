@@ -49,6 +49,7 @@ All notable changes to Omelette are documented here (Keep a Changelog format).
 - `omelette check` warns about a `match` arm that the unguarded arms above it already cover, judged together and through nested patterns. With `type O = S(v: O) | N` and `o: O`, in `match o with | S(N) -> 1 | S(S(_)) -> 2 | S(_) -> 3 | N -> 0`, the third arm reports `unreachable arm: earlier arms already match S(_)`. A sum type's constructors, and `true` with `false`, cover a later `_` only where the value is declared to be of that type; for `O?`, `nil` is needed too. List, tuple and record patterns are only flagged after a catch-all or when they repeat an earlier pattern.
 - Diagnostics have a severity, error or warning. A warning prints as `warning: … (line, col)`, and the LSP sends it with severity 2. Warnings don't stop `build` or `run`, which print them to stderr and carry on. `omelette check` exits 0 when it finds only warnings, ending with `no type errors, 1 warning`.
 - `omelette check --fail-on-warnings` exits 1 when there are warnings.
+- `luarocks install omelette` builds the stdlib with the compiler being installed. On a machine with an older omelette rock already installed, the build used to load the installed compiler from the system Lua path, and failed on syntax that version doesn't know, such as the stdlib's type variables.
 
 ## [0.3.1]
 - `omelette --version` (or `-v`) prints the version.

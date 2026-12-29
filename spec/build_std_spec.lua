@@ -52,4 +52,20 @@ h.describe("build-std (compile std/*.egg at build time)", function()
     h.truthy(body:find("return M"))
     os.execute('rm -rf "' .. dir .. '"')
   end)
+
+  h.it("run as the rock's build step, uses this checkout's compiler over an installed one", function()
+    -- an older omelette installed on package.path (as `luarocks install` leaves it) must not
+    -- be the compiler that builds this version's std
+    local dir = os.tmpname() .. "_shadow"
+    os.execute('mkdir -p "' .. dir .. '/omelette"')
+    local f = assert(io.open(dir .. "/omelette/compiler.lua", "w"))
+    f:write('error("the installed omelette.compiler was loaded")\n'); f:close()
+    local interp = (arg and arg[-1]) or "lua"
+    local p = io.popen('LUA_PATH="' .. dir .. '/?.lua;;" "' .. interp .. '" build/build-std.lua "'
+      .. dir .. '/out" 2>&1; echo EXIT=$?')
+    local out = p:read("*a"); p:close()
+    os.execute('rm -rf "' .. dir .. '"')
+    h.truthy(out:find("EXIT=0", 1, true), out)
+    h.truthy(out:find("std/list.lua", 1, true), out)
+  end)
 end)
