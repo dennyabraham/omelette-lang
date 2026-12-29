@@ -3,7 +3,10 @@
 -- (preload_block, inlined into the single-file binary) and the LuaRocks command build
 -- (write_lua, emits installed std/*.lua). Reads std/ and requires omelette.compiler
 -- relative to CWD, which is the repo root in every caller (amalgamate, the rock build,
--- the test suite).
+-- the test suite). ./ goes first on package.path: Lua's default path searches the system
+-- directories before ./, where an installed older omelette would otherwise be the
+-- compiler that builds this version's std (as on `luarocks install` over an older rock).
+package.path = "./?.lua;./?/init.lua;" .. package.path
 local compiler = require("omelette.compiler")
 local M = {}
 
