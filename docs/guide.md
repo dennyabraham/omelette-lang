@@ -423,11 +423,12 @@ non-exhaustive match on 'Shape': missing Circle (only guarded arms)
 ```
 
 An arm that the arms above it already cover can never run, and the checker warns
-about it:
+about it. Here `s` is declared a `Shape`, so `Circle` and `Origin` cover every value;
+without the annotation, `s` could be `nil` or anything else, and `_` would catch it:
 
 ```egg
 type Shape = | Circle { radius } | Origin
-let area s = match s with | Circle { radius } -> radius | Origin -> 0 | _ -> 1
+let area (s: Shape) = match s with | Circle { radius } -> radius | Origin -> 0 | _ -> 1
 ```
 ```warning
 unreachable arm: earlier arms already match _
