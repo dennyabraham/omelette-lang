@@ -757,7 +757,17 @@ function Checker:head(p)
     return { tag = shape_key(p), args = {} }
   end
   local owner = k == "ctor_pat" and self.ctor_owner[p.tag]
-  if not owner or self.wrong_type[p] then return { tag = "opaque:" .. shape_key(p), args = {} } end
+  -- a pattern already reported (wrong type, wrong arity or shape, unknown field) is opaque
+  local bad = not owner or self.wrong_type[p]
+  if not bad and p.positional then
+    bad = #p.args ~= (owner.positional and (owner.arity or 0) or #owner.fields)
+  elseif not bad then
+    bad = owner.positional and #p.fields > 0
+    for _, f in ipairs(p.fields) do
+      if not owner.positional and not owner.fieldset[f.key] then bad = true end
+    end
+  end
+  if bad then return { tag = "opaque:" .. shape_key(p), args = {} } end
   local args = {}
   if owner.positional then
     for i = 1, owner.arity or 0 do args[i] = p.positional and p.args[i] or WILD end
@@ -771,11 +781,20 @@ function Checker:head(p)
   return { tag = p.tag, args = args }
 end
 
--- The arity of a constructor tag that a complete set names.
-function Checker:arity(tag)
-  if tag == "true" or tag == "false" then return 0 end
+local NIL_TAG = shape_key({ kind = "lit", lit_kind = "nil" })
+
+-- The declared types of a head's arguments, in order: one per argument of a declared
+-- constructor (any where a field has no type), none for any other head.
+function Checker:arg_types(tag)
   local owner = self.ctor_owner[tag]
-  return owner.positional and (owner.arity or 0) or #owner.fields
+  if not owner then return {} end
+  local out = {}
+  if owner.positional then
+    for i = 1, owner.arity or 0 do out[i] = owner.arg_types[i] or ANY end
+  else
+    for i, name in ipairs(owner.fields) do out[i] = owner.field_types[name] or ANY end
+  end
+  return out
 end
 
 -- The rows that match a value with head `tag`, with that head's arguments in front.
@@ -802,47 +821,54 @@ function Checker:specialize(rows, tag, arity)
   return out
 end
 
--- The tags of a complete set the first column's heads cover, or nil: every constructor of
--- the declared sum type the first constructor belongs to, or both `true` and `false`.
-function Checker:complete_set(rows)
-  local seen, owner = {}, nil
+-- The tags of the complete set for a column of type `ty`, when the first column's heads
+-- cover all of it; else nil. Only a value known to be a declared sum type or a boolean
+-- has one: that type's constructors, or `true` and `false`, with `nil` when it's nullable.
+function Checker:complete_set(rows, ty)
+  local base = ty.kind == "nullable" and ty.base or ty
+  local tags
+  if base.kind == "boolean" then
+    tags = { "true", "false" }
+  elseif base.kind == "sum" and self.types[base.name] then
+    tags = {}
+    for i, ctor in ipairs(self.types[base.name].ctors) do tags[i] = ctor end
+  else
+    return nil
+  end
+  if ty.kind == "nullable" then tags[#tags + 1] = NIL_TAG end
+  local seen = {}
   for _, row in ipairs(rows) do
-    if not is_wild(row[1]) then
-      local tag = self:head(row[1]).tag
-      seen[tag] = true
-      if not owner and self.ctor_owner[tag] then owner = self.ctor_owner[tag].type end
-    end
+    if not is_wild(row[1]) then seen[self:head(row[1]).tag] = true end
   end
-  if seen["true"] and seen["false"] then return { "true", "false" } end
-  if not owner then return nil end
-  for _, ctor in ipairs(self.types[owner].ctors) do
-    if not seen[ctor] then return nil end
+  for _, tag in ipairs(tags) do
+    if not seen[tag] then return nil end
   end
-  return self.types[owner].ctors
+  return tags
 end
 
--- Whether a value matching row q could fail to match every row in `rows`.
-function Checker:useful(rows, q)
+-- Whether a value matching row q could fail to match every row in `rows`. tys holds the
+-- type of each column of q.
+function Checker:useful(rows, q, tys)
   if #q == 0 then return #rows == 0 end
-  local rest = {}
-  for i = 2, #q do rest[#rest + 1] = q[i] end
-  local function with_front(front)
-    local r = {}
-    for _, x in ipairs(front) do r[#r + 1] = x end
-    for _, x in ipairs(rest) do r[#r + 1] = x end
-    return r
+  local rest, rest_tys = {}, {}
+  for i = 2, #q do rest[#rest + 1] = q[i]; rest_tys[#rest_tys + 1] = tys[i] or ANY end
+  local function with_front(front, front_tys)
+    local r, rt = {}, {}
+    for i, x in ipairs(front) do r[#r + 1] = x; rt[#rt + 1] = front_tys[i] or ANY end
+    for i, x in ipairs(rest) do r[#r + 1] = x; rt[#rt + 1] = rest_tys[i] end
+    return r, rt
   end
   if not is_wild(q[1]) then
     local h = self:head(q[1])
-    return self:useful(self:specialize(rows, h.tag, #h.args), with_front(h.args))
+    return self:useful(self:specialize(rows, h.tag, #h.args), with_front(h.args, self:arg_types(h.tag)))
   end
-  local tags = self:complete_set(rows)
+  local tags = self:complete_set(rows, tys[1] or ANY)
   if tags then
     for _, tag in ipairs(tags) do
-      local arity = self:arity(tag)
+      local arg_tys = self:arg_types(tag)
       local front = {}
-      for i = 1, arity do front[i] = WILD end
-      if self:useful(self:specialize(rows, tag, arity), with_front(front)) then return true end
+      for i = 1, #arg_tys do front[i] = WILD end
+      if self:useful(self:specialize(rows, tag, #arg_tys), with_front(front, arg_tys)) then return true end
     end
     return false
   end
@@ -854,7 +880,7 @@ function Checker:useful(rows, q)
       default[#default + 1] = r
     end
   end
-  return self:useful(default, rest)
+  return self:useful(default, rest, rest_tys)
 end
 
 -- Warns about each arm the unguarded arms above it already cover. A match can be checked
@@ -862,9 +888,9 @@ end
 function Checker:check_arms(node)
   if self.arms_checked[node] then return end
   self.arms_checked[node] = true
-  local rows = {}
+  local rows, subject_t = {}, self.type_of[node.subject] or ANY
   for _, c in ipairs(node.cases) do
-    if not self:useful(rows, { c.pattern }) then
+    if not self:useful(rows, { c.pattern }, { subject_t }) then
       self:warn("unreachable arm: earlier arms already match " .. pattern_text(c.pattern), c.pattern)
     end
     if not c.guard then rows[#rows + 1] = { c.pattern } end

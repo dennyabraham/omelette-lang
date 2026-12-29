@@ -49,14 +49,14 @@ A warning is given for an arm whose pattern is already matched by the unguarded 
 - Patterns:
   - `_` and a variable match everything.
   - A constructor pattern matches its constructor, with its argument patterns checked position by position. A named-field pattern (`Named { n }`) is read as positional in the constructor's field order, with a field it leaves out read as `_`.
-  - The constructors of a declared sum type form a complete set: once unguarded arms cover every constructor, a later `_` is unreachable. The same holds for `true` and `false`.
+  - The constructors of a declared sum type form a complete set, but only where the matched value is known to be of that type: the subject's type at the top level, and a constructor field's declared type inside a constructor pattern. Once unguarded arms cover every constructor, a later `_` is unreachable. The same holds for `true` and `false` on a `boolean`. For a nullable type, such as `O?`, the set also includes `nil`. An untyped value, or a field with no declared type, has no complete set, because it can hold `nil` or any other value.
   - A constructor whose type isn't declared is its own case with no complete set, matching the checker's leniency for undeclared constructors.
   - Number, string and `nil` literals are distinct values with no complete set: a repeated literal is unreachable, and nothing else follows from literals.
   - List, tuple and record patterns are treated conservatively. They're unreachable only after an unguarded catch-all at that position, or when they repeat an earlier unguarded pattern exactly. Records are open and list lengths vary, so a full treatment is left out.
 - The warning is reported at the arm's pattern: `unreachable arm: earlier arms already match S(_)`. The pattern is printed in source form.
 - An arm that is unreachable gets one warning, whatever the reason. A `match` can have an exhaustiveness error and unreachable-arm warnings at once.
 
-Examples, each giving one warning on the last arm:
+Examples, each giving one warning on the last arm, with `o: O` and `type O = S(v: O) | N`:
 
 ```
 | _ -> 0
